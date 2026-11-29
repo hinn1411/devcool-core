@@ -16,7 +16,8 @@ locals {
     valkey_api_secret_arn  = aws_secretsmanager_secret.valkey_api.arn
     # Kept while hibernated so app plans still work; hibernate only updates the endpoint.
     valkey_endpoint = var.enable_valkey ? aws_elasticache_serverless_cache.valkey[0].endpoint[0].address : "disabled"
-    valkey_port     = var.enable_valkey ? tostring(aws_elasticache_serverless_cache.valkey[0].endpoint[0].port) : "6379"
+    # Constant: the cache's port is unknown until created, so resume would plan an update the guard rejects.
+    valkey_port = "6379" # Serverless primary endpoint (6380 = reader)
   }
 }
 
