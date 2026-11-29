@@ -14,11 +14,12 @@ output "public_subnet_ids" {
 }
 
 output "security_group_ids" {
-  description = "SG chain: alb → api → aurora, plus the endpoints SG."
+  description = "SG chain: alb → api → aurora and valkey, plus the endpoints SG."
   value = {
     alb    = aws_security_group.alb.id
     api    = aws_security_group.api.id
     aurora = aws_security_group.aurora.id
+    valkey = aws_security_group.valkey.id
     vpce   = aws_security_group.vpce.id
   }
 }

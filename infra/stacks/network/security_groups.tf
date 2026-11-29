@@ -1,4 +1,4 @@
-# The chain is ALB → api :8080 → Aurora :5432. Every rule names a source/target SG, not a CIDR,
+# The chain is ALB → api :8080 → Aurora :5432 and Valkey :6379. Every rule names a source/target SG, not a CIDR,
 # so only the ALB reaches the app and only the app reaches the DB. Terraform removes the default
 # allow-all egress, so an SG with no egress rule below has none.
 
@@ -21,6 +21,13 @@ resource "aws_security_group" "api" {
 resource "aws_security_group" "aurora" {
   name        = "${local.name}-aurora"
   description = "Aurora PostgreSQL: api tasks only"
+  vpc_id      = module.vpc.vpc_id
+}
+
+# Kept while hibernated (free).
+resource "aws_security_group" "valkey" {
+  name        = "${local.name}-valkey"
+  description = "ElastiCache Serverless Valkey: api tasks only"
   vpc_id      = module.vpc.vpc_id
 }
 
@@ -67,6 +74,16 @@ resource "aws_vpc_security_group_egress_rule" "api_to_aurora" {
   to_port                      = 5432
 }
 
+# 6379 only: 6380 is the read-replica endpoint, unused.
+resource "aws_vpc_security_group_egress_rule" "api_to_valkey" {
+  security_group_id            = aws_security_group.api.id
+  description                  = "Valkey (TLS) to ElastiCache Serverless"
+  referenced_security_group_id = aws_security_group.valkey.id
+  ip_protocol                  = "tcp"
+  from_port                    = 6379
+  to_port                      = 6379
+}
+
 # AWS APIs (ECR, Logs, Secrets Manager, S3) resolve to endpoint ENIs or public IPs via the NAT,
 # and S3 gateway traffic targets the S3 prefix list, so no narrower destination covers them all.
 #trivy:ignore:AWS-0104 HTTPS-only egress from private subnets, through the NAT or endpoints
@@ -86,6 +103,15 @@ resource "aws_vpc_security_group_ingress_rule" "aurora_from_api" {
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
+}
+
+resource "aws_vpc_security_group_ingress_rule" "valkey_from_api" {
+  security_group_id            = aws_security_group.valkey.id
+  description                  = "Valkey (TLS) from api tasks"
+  referenced_security_group_id = aws_security_group.api.id
+  ip_protocol                  = "tcp"
+  from_port                    = 6379
+  to_port                      = 6379
 }
 
 resource "aws_vpc_security_group_ingress_rule" "vpce_from_api" {

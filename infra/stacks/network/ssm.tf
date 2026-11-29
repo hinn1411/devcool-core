@@ -10,6 +10,7 @@ locals {
     sg_alb_id          = { type = "String", value = aws_security_group.alb.id }
     sg_api_id          = { type = "String", value = aws_security_group.api.id }
     sg_aurora_id       = { type = "String", value = aws_security_group.aurora.id }
+    sg_valkey_id       = { type = "String", value = aws_security_group.valkey.id }
   }
 }
 
