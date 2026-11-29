@@ -142,6 +142,9 @@ State comes from `.github/scripts/describe-env.sh` (run it by hand to check). `a
 - `deploy`, `infra-apply` and `env-power` share the `aws-dev` concurrency group. It stops overlap, not loss: a newer pending run **cancels** an older pending one, from any of the three workflows (the nightly hibernate too).
   - A cancelled `infra-apply` loses nothing: every run applies every stack.
   - A cancelled `deploy` replaced by a newer deploy loses nothing either (the newer image contains it). Replaced by `infra-apply` or `env-power`, it's lost: re-run it, but **only if no newer deploy has succeeded**, or it rolls the service back to older code.
+- **Apply infra before the app code that needs it.** When one merge changes both backend and `app`, `deploy` can run before `infra-apply`, because `aws-dev` locks per job, not per workflow. `deploy` copies the last task definition and swaps only the image, so new env vars and secrets are missing until `infra-apply` rolls the service (seen in P4-T05, #211).
+  - **Ad hoc rule for now:** put infra changes in their own PR. Merge it, wait for `infra-apply` to go green, then merge the backend PR.
+  - **Improve later:** `deploy` should wait for `infra-apply` on the same commit.
 - A failed migration or rollout deregisters the new revision, so the last ACTIVE revision stays the running one.
 - After a deploy, an `app` apply registers a revision with the same image and rolls the service onto it (a few minutes, no downtime). That's how Terraform changes to the task definition go live; the service itself ignores `task_definition`.
 - A bootstrap change only plans in CI; `infra-apply` warns and skips it. A new workflow that needs `gha-deploy` goes in bootstrap's `deploy_workflows`.
