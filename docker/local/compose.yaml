@@ -8,7 +8,7 @@ services:
     volumes:
       - postgres:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     restart: unless-stopped
     healthcheck:
       # $$ leaves the variable for the container's shell, so it reads the container's own values.
@@ -17,6 +17,20 @@ services:
       timeout: 5s
       retries: 10
     labels: { org.springframework.boot.service-connection: postgres }
+
+  # Same major as ElastiCache (P4-T05); no volume, temporary data only.
+  valkey:
+    image: valkey/valkey:8-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # Boot doesn't know the valkey image.
+    labels: { org.springframework.boot.service-connection: redis }
 
   pgadmin:
     image: dpage/pgadmin4:latest
@@ -33,7 +47,7 @@ services:
     volumes:
       - pgadmin:/var/lib/pgadmin
     ports:
-      - "5050:5050"
+      - "127.0.0.1:5050:5050"
     depends_on:
       postgres:
         condition: service_healthy

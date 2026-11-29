@@ -15,6 +15,7 @@ import com.devcool.domain.channel.model.enums.BoundaryType;
 import com.devcool.domain.channel.model.enums.ChannelType;
 import com.devcool.domain.chat.model.enums.ContentType;
 import com.devcool.support.PostgresTestContainer;
+import com.devcool.support.ValkeyTestContainer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
@@ -62,7 +63,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
     properties = "devcool.test.context=bigint-ids")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@ImportTestcontainers(PostgresTestContainer.class)
+@ImportTestcontainers({PostgresTestContainer.class, ValkeyTestContainer.class})
 class BigintIdsIT {
 
   private static final String PASSWORD = "Secret#123";

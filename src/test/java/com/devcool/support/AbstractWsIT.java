@@ -50,7 +50,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@ImportTestcontainers(PostgresTestContainer.class)
+@ImportTestcontainers({PostgresTestContainer.class, ValkeyTestContainer.class})
 public abstract class AbstractWsIT {
 
   protected static final String PASSWORD = "Secret#123";
