@@ -1,8 +1,10 @@
 package com.devcool.adapters.in.websocket.security;
 
+import com.devcool.domain.auth.port.in.RedeemTicketUseCase;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.server.ServerHttpRequest;
@@ -15,9 +17,12 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 
 @Component
+@RequiredArgsConstructor
 public class AuthHandshakeInterceptor implements HandshakeInterceptor {
   public static final String ATTR_USER_ID = "userId";
   private static final Logger log = LoggerFactory.getLogger(AuthHandshakeInterceptor.class);
+
+  private final RedeemTicketUseCase redeemTicket;
 
   public static Long userIdOf(WebSocketSession session) {
     return (Long) session.getAttributes().get(ATTR_USER_ID);

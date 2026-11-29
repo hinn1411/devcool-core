@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -44,5 +45,23 @@ class WsPropsTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new WsSendLimitsProps(OK, KB, duration))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void configuredAllowedOrigins_areAccepted() {
+    assertThatCode(() -> new WsOriginProps(List.of("http://localhost:5173")))
+        .doesNotThrowAnyException();
+  }
+
+  /** No allowlist must fail startup, never fall back to "any origin" (P4-T06). */
+  @Test
+  void emptyAllowedOrigins_areRejected() {
+    assertThatThrownBy(() -> new WsOriginProps(null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("devcool.ws.allowed-origins");
+    List<String> none = List.of();
+    assertThatThrownBy(() -> new WsOriginProps(none))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("devcool.ws.allowed-origins");
   }
 }

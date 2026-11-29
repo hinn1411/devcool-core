@@ -13,7 +13,13 @@ import com.devcool.domain.channel.model.enums.ChannelType;
 import com.devcool.domain.user.port.out.UserPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -83,11 +89,14 @@ public abstract class AbstractWsIT {
 
   // --- WS client ---
 
+  /** Connects the browser way (ADR-0011): fetch a one-time ticket, then {@code /ws?ticket=}. */
   protected Client connect(Account account) throws Exception {
+    return connectWithTicket(issueTicket(account));
+  }
+
+  protected Client connectWithTicket(String ticket) throws Exception {
     BlockingQueue<String> inbox = new LinkedBlockingQueue<>();
     CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
-    var headers = new WebSocketHttpHeaders();
-    headers.setBearerAuth(account.accessToken());
     WebSocketSession session =
         new StandardWebSocketClient()
             .execute(
@@ -102,11 +111,53 @@ public abstract class AbstractWsIT {
                     closed.complete(status);
                   }
                 },
-                headers,
-                URI.create("ws://localhost:" + port + "/ws"))
+                new WebSocketHttpHeaders(),
+                URI.create("ws://localhost:" + port + "/ws?ticket=" + ticket))
             .get(TIMEOUT.toSeconds(), SECONDS);
     openSessions.add(session);
     return new Client(session, inbox, closed);
+  }
+
+  /** {@code POST /api/v1/ws/ticket} with the account's bearer; returns the ticket. */
+  protected String issueTicket(Account account) throws Exception {
+    MvcResult issued =
+        mvc.perform(
+                post("/api/v1/ws/ticket")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + account.accessToken()))
+            .andExpect(status().isOk())
+            .andReturn();
+    return JsonPath.read(issued.getResponse().getContentAsString(), "$.data.ticket");
+  }
+
+  /**
+   * Sends a raw upgrade request and returns the HTTP status (101 on success). The WS client hides
+   * the status of a rejected handshake, so negative tests use this instead.
+   */
+  protected int handshakeStatus(String pathAndQuery, Map<String, String> headers)
+      throws IOException {
+    try (Socket socket = new Socket("localhost", port)) {
+      socket.setSoTimeout((int) TIMEOUT.toMillis());
+      StringBuilder request =
+          new StringBuilder("GET ")
+              .append(pathAndQuery)
+              .append(" HTTP/1.1\r\n")
+              .append("Host: localhost:")
+              .append(port)
+              .append("\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n")
+              .append("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n")
+              .append("Sec-WebSocket-Version: 13\r\n");
+      headers.forEach(
+          (name, value) -> request.append(name).append(": ").append(value).append("\r\n"));
+      OutputStream out = socket.getOutputStream();
+      out.write(request.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII));
+      out.flush();
+      String statusLine =
+          new BufferedReader(
+                  new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII))
+              .readLine();
+      assertThat(statusLine).as("no HTTP status line").startsWith("HTTP/1.1 ");
+      return Integer.parseInt(statusLine.substring(9, 12));
+    }
   }
 
   protected void subscribe(Client client, Long channelId) throws Exception {
