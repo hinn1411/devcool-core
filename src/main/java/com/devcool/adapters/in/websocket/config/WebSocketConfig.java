@@ -18,12 +18,14 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
   private final ChatHandler handler;
   private final AuthHandshakeInterceptor authInterceptor;
+  private final WsOriginProps originProps;
 
   @Override
   public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
     registry
         .addHandler(new MdcHandlerDecorator(handler), "/ws")
         .addInterceptors(authInterceptor)
-        .setAllowedOrigins("*");
+        // Spring runs the origin check first, so a foreign origin is 403 before any redeem.
+        .setAllowedOrigins(originProps.allowedOrigins().toArray(String[]::new));
   }
 }
