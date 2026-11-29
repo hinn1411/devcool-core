@@ -1,4 +1,4 @@
-package com.devcool.adapters.out.realtime.redis;
+package com.devcool.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -15,10 +15,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
-/**
- * Wiring test (P4-T05): the shared Valkey container reaches the app's Lettuce client. It passes as
- * soon as the starter is on the classpath; it guards the config, not new code.
- */
+/** Wiring test: the app's Lettuce client reaches the shared Valkey container (P4-T05). */
 class ValkeyConnectionIT extends AbstractIntegrationTest {
 
   @Autowired StringRedisTemplate redis;
@@ -45,7 +42,7 @@ class ValkeyConnectionIT extends AbstractIntegrationTest {
     listeners.afterPropertiesSet();
     listeners.start();
     try {
-      // Pub/sub is at-most-once: re-publish until the subscription is live.
+      // At-most-once: re-publish until the subscription is live.
       await()
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(

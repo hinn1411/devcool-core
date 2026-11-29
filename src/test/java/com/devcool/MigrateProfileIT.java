@@ -3,6 +3,7 @@ package com.devcool;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.devcool.config.ValkeyStartupCheck;
 import com.devcool.support.LoggingUtils;
 import com.devcool.support.PostgresTestContainer;
 import java.util.List;
@@ -35,6 +36,7 @@ class MigrateProfileIT {
 
     try (ConfigurableApplicationContext ctx = runMigrate(url)) {
       assertThat(ctx).isNotInstanceOf(WebServerApplicationContext.class);
+      assertThat(ctx.getBeansOfType(ValkeyStartupCheck.class)).as("migrate skips Valkey").isEmpty();
 
       List<Boolean> history =
           new JdbcTemplate(ctx.getBean(DataSource.class))

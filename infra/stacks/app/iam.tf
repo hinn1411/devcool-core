@@ -12,6 +12,7 @@ locals {
     local.db_secret_arn,
     local.input["data/jwt_access_secret_arn"],
     local.input["data/jwt_refresh_secret_arn"],
+    local.input["data/valkey_api_secret_arn"],
   ]
 }
 

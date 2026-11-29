@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.devcool.support.PostgresTestContainer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,11 +19,7 @@ import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-/**
- * Valkey down at startup (P4-T05): the app still starts and the ALB's readiness probe stays UP, so
- * a Valkey outage can't get tasks replaced. Port 1 refuses connections at once. No Valkey
- * container, so this class gets its own context.
- */
+/** Valkey down: the app starts and every health probe stays UP (P4-T05). Port 1 refuses at once. */
 @SpringBootTest(
     properties = {
       "spring.data.redis.host=127.0.0.1",
@@ -36,11 +34,12 @@ class ValkeyUnavailableIT {
 
   @Autowired MockMvc mvc;
 
-  @Test
-  void readinessStaysUp_whenValkeyIsUnreachable() throws Exception {
-    mvc.perform(get("/actuator/health/readiness"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.status").value("UP"));
+  // The ALB checks /readiness; env-power and deploy.yml poll /actuator/health.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"})
+  void healthStaysUp_whenValkeyIsUnreachable(String path) throws Exception {
+    mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
   }
 
   @Test

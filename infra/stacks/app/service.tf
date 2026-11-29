@@ -18,6 +18,9 @@ module "api" {
     # connectTimeout is in s, sslResponseTimeout in ms.
     SPRING_DATASOURCE_URL = "jdbc:postgresql://${local.input["data/db_endpoint"]}:${local.input["data/db_port"]}/${local.input["data/db_name"]}?sslmode=require&connectTimeout=60&sslResponseTimeout=60000"
     AWS_S3_BUCKET         = local.input["data/media_bucket_name"]
+    # Valkey (P4-T05); TLS is set in application-ecs.properties.
+    SPRING_DATA_REDIS_HOST = local.input["data/valkey_endpoint"]
+    SPRING_DATA_REDIS_PORT = local.input["data/valkey_port"]
     # Host is origin.<domain> behind CloudFront, so allow the public origin (read in P4-T06).
     WS_ALLOWED_ORIGINS = "https://${local.domain}"
   }
@@ -28,6 +31,8 @@ module "api" {
     SPRING_DATASOURCE_PASSWORD = "${local.db_secret_arn}:password::"
     JWT_ACCESS_SECRET          = local.input["data/jwt_access_secret_arn"]
     JWT_REFRESH_SECRET         = local.input["data/jwt_refresh_secret_arn"]
+    SPRING_DATA_REDIS_USERNAME = "${local.input["data/valkey_api_secret_arn"]}:username::"
+    SPRING_DATA_REDIS_PASSWORD = "${local.input["data/valkey_api_secret_arn"]}:password::"
   }
 
   log_group_name     = local.input["data/log_group_api"]
