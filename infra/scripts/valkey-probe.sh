@@ -65,6 +65,9 @@ task_arn=$(jq -r '.tasks[0].taskArn // empty' <<<"$run")
 [ -n "$task_arn" ] || { echo "run-task placed no task: $(jq -c '.failures' <<<"$run")" >&2; exit 1; }
 echo "Probe task: $task_arn"
 aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$task_arn"
+# A task that never starts (e.g. secret access denied) has no log stream.
+stopped=$(aws ecs describe-tasks --cluster "$cluster" --tasks "$task_arn" --query 'tasks[0].[stopCode,stoppedReason]' --output text)
+[[ "$stopped" != TaskFailedToStart* ]] || { echo "Probe task failed to start: $stopped" >&2; exit 1; }
 aws logs get-log-events --log-group-name "$log_group" \
   --log-stream-name "valkey-probe/probe/${task_arn##*/}" --start-from-head \
   --query 'events[].message' --output text | tr '\t' '\n'
