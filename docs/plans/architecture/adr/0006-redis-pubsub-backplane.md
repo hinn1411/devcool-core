@@ -28,7 +28,11 @@ Hosted on **ElastiCache Serverless for Valkey** in AWS and `valkey/valkey` local
 - Payload carries `originNodeId` and `originConnectionId`, so a node ignores its own echo and skips the sender.
 - Lost pushes are recovered through `RESUME` (ADR-0012). The client must implement it.
 - Subscribe/unsubscribe must be atomic per channel on a node (see the race in `learning/10` §7 caveat). Use `compute` on the local map and reference-count subscriptions.
-- **Verify in P4** that ElastiCache Serverless supports the pub/sub commands used (`SUBSCRIBE`/`PUBLISH`, or sharded `SSUBSCRIBE`/`SPUBLISH`) and note the result here.
+- **Verified 2026-11-29** (P4-T05, `infra/scripts/valkey-probe.sh`, Serverless Valkey 8.1):
+  - `SUBSCRIBE`/`PUBLISH` and `SSUBSCRIBE`/`SPUBLISH` both deliver, and so does `SUBSCRIBE` + `SPUBLISH`: classic pub/sub is sharded inside. Use plain `SUBSCRIBE` per channel.
+  - `PSUBSCRIBE` is an unknown command: no pattern subscriptions.
+  - Cluster mode (16384 slots), but the endpoint routes for the client (no `MOVED`): a standalone Lettuce client works. Multi-key commands across slots fail with `CROSSSLOT`, so related keys need a `{hash tag}`.
+  - `GETDEL` works (ADR-0011 tickets). The default user is off; only RBAC users connect.
 
 ## Revisit when
 - Redis pub/sub network egress or CPU is measured as the bottleneck: move to sharded pub/sub or channel-hash routing (options F/G).

@@ -7,7 +7,7 @@
 ## Concepts to own
 
 - **Pub/sub is fire-and-forget.** A message goes to whoever is subscribed *right now*. No persistence, no replay, no ACK: at-most-once. *In DevCool:* acceptable because `RESUME` recovers from the DB.
-- **Sharded pub/sub (`SPUBLISH`/`SSUBSCRIBE`).** In cluster mode, classic `PUBLISH` is broadcast to every node; sharded pub/sub routes a channel to the shard that owns its hash slot. **ElastiCache Serverless implements `PUBLISH`/`SUBSCRIBE` with sharded pub/sub internally, and pattern subscriptions (`PSUBSCRIBE`) are not available there.** Check this against the design in P4-T05.
+- **Sharded pub/sub (`SPUBLISH`/`SSUBSCRIBE`).** In cluster mode, classic `PUBLISH` is broadcast to every node; sharded pub/sub routes a channel to the shard that owns its hash slot. **ElastiCache Serverless implements `PUBLISH`/`SUBSCRIBE` with sharded pub/sub internally, and pattern subscriptions (`PSUBSCRIBE`) are not available there.** Confirmed by the P4-T05 probe (ADR-0006); there, mixed `SUBSCRIBE` + `SPUBLISH` delivers too, unlike local Valkey.
 - **Per-channel topics and reference counting.** A node subscribes to `chat:ch:{id}` on its first local subscriber and unsubscribes on its last. Subscribe/unsubscribe must be atomic per channel on a node.
 - **TTL keys as liveness.** `SET key value EX 60` refreshed by heartbeats; expiry means "dead" without anyone running cleanup. *In DevCool:* `presence:conn:{connId}`.
 - **Keyspace notifications.** Redis can publish an event when a key expires, but expiry is lazy/sampled (not exact), delivery is fire-and-forget, and it needs `notify-keyspace-events` config, which a managed service may not let you set. A periodic sweeper is the safer fallback (P4-T11).
