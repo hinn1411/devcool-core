@@ -26,6 +26,13 @@ Skipping this step makes every ECS task fail at start (`ResourceNotFoundExceptio
 
 The Aurora master password needs no step: RDS generates it in Secrets Manager (`/devcool/<env>/data/db_master_secret_arn`) and rotates it every 365 days.
 
+## `data`: Valkey (P4-T05)
+Serverless Valkey behind `enable_valkey` (ADR-0006, ADR-0013). Hibernate destroys only the cache; SSM `data/valkey_endpoint` becomes `disabled`.
+- **Rotate the password:** bump `valkey_api_password_version`, apply `data`, roll the api service. Also do this after a failed `data` apply that touched Valkey: the user and the secret may hold different passwords.
+- **After the first apply:** `plan data` must show "No changes", or the nightly hibernate guard fails.
+- **Probe** (awake env): `infra/scripts/valkey-probe.sh`, then record the result in ADR-0006. Admin only: it passes the api execution role, which can read every api secret.
+- **Hibernated check:** `aws elasticache describe-serverless-caches --query 'ServerlessCaches[].Name'` is empty.
+
 ## `edge`: first apply and checks
 
 `edge` adopts the domain's existing Route 53 zone (`import` block in `route53.tf`), so its name servers and the SES records in it never change. The first apply waits for ACM DNS validation and a CloudFront deploy (5–15 min each). `edge` survives hibernate (ADR-0013); `env-power` never touches it.
@@ -152,18 +159,18 @@ State comes from `.github/scripts/describe-env.sh` (run it by hand to check). `a
 
 - `sleep`/`wake` fail on a hibernated env: run `resume`. `resume` works from any state, and an awake env keeps its tasks while it migrates.
 - Every mode is safe to re-run; re-running `hibernate` finishes a half-done one (it always runs `destroy app`).
-- **The `data` guard:** env-power applies `data` from a saved plan and fails, with nothing applied, if the plan changes any resource outside `DATA_ALLOWED_CHANGES` in `env-power.yml` (empty until P4-T05 adds Valkey). On a hibernate, the NAT and endpoints still go off before the run fails. A failure means an unapplied `data` change is pending: apply it through a PR (`infra-apply`), then re-run.
+- **The `data` guard:** env-power applies `data` from a saved plan and fails, with nothing applied, if the plan changes any resource outside `DATA_ALLOWED_CHANGES_*` in `env-power.yml`: hibernate may only delete the Valkey cache, resume only create it, plus the `valkey_endpoint` update. On a hibernate, the NAT and endpoints still go off before the run fails. A failure means an unapplied `data` change is pending: apply it through a PR (`infra-apply`), then re-run.
 - `resume` also verifies what a merge registered while hibernated (`deploy.yml`): the schema is migrated before any task starts.
 
 ### Costs (us-east-1)
 | State | Still billed | ≈ \$/h | ≈ \$/month if left |
 |---|---|---|---|
-| awake | 1 api task (0.5 vCPU/1 GB), Aurora 0.5 ACU, ALB, NAT, 4 endpoints × 2 AZ, 3 public IPv4 | 0.26 | 190 |
-| asleep | ALB, NAT, endpoints, public IPv4 (Aurora auto-pauses, 0 tasks) | 0.16 | 115 |
-| hibernated | Aurora storage, S3, ECR, secrets, Route 53 zone | — | 2.5 |
+| awake | 1 api task (0.5 vCPU/1 GB), Aurora 0.5 ACU, ALB, NAT, 4 endpoints × 2 AZ, 3 public IPv4, Valkey (100 MB min) | 0.27 | 196 |
+| asleep | ALB, NAT, endpoints, public IPv4, Valkey (Aurora auto-pauses, 0 tasks) | 0.17 | 121 |
+| hibernated | Aurora storage, S3, ECR, secrets, Route 53 zone | — | 2.9 |
 | awake, measured | fill in after the M1 window (Cost Explorer, tag `Project=devcool`, 24 h lag) | | |
 
-Basis: NAT \$0.045/h, interface endpoint \$0.01/h per AZ, Aurora \$0.12/ACU-h (ADR-0013, checked 2026-10-15). ALB (\$0.0225/h + LCU), Fargate and public IPv4 (\$0.005/h each) are list prices. Sleep only saves the task and Aurora (~\$0.09/h), so use it for pauses inside a window and hibernate at the end. The budget alerts at \$10 and \$18 (`bootstrap/budget.tf`).
+Basis: Valkey \$0.0837/GB-h × 0.1 GB minimum, NAT \$0.045/h, interface endpoint \$0.01/h per AZ, Aurora \$0.12/ACU-h (ADR-0013, checked 2026-10-15). ALB (\$0.0225/h + LCU), Fargate and public IPv4 (\$0.005/h each) are list prices. Sleep only saves the task and Aurora (~\$0.09/h), so use it for pauses inside a window and hibernate at the end. The budget alerts at \$10 and \$18 (`bootstrap/budget.tf`).
 
 ### One-time setup
 Apply bootstrap by hand before the first run: it adds `env-power.yml` to `deploy_workflows` and raises both roles' sessions to 2 h (bootstrap review #8). Until then, the workflow's assume fails.

@@ -22,3 +22,8 @@ output "ssm_prefix" {
   description = "SSM path consumer stacks read from."
   value       = local.ssm_prefix
 }
+
+output "valkey_endpoint" {
+  description = "Valkey endpoint (TLS, 6379); null while hibernated."
+  value       = one(aws_elasticache_serverless_cache.valkey[*].endpoint[0].address)
+}

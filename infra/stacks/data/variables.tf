@@ -22,3 +22,16 @@ variable "aurora_engine_version" {
   type        = string
   default     = "16.15"
 }
+
+# Defaults here, not in the shared tfvars (see media_bucket_name).
+variable "enable_valkey" {
+  description = "Create the Valkey cache. terraform-stack.sh sets false on hibernate (ADR-0013)."
+  type        = bool
+  default     = true
+}
+
+variable "valkey_api_password_version" {
+  description = "Bump to rotate the devcool-api Valkey password (user and secret in one apply)."
+  type        = number
+  default     = 1
+}

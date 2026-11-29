@@ -10,3 +10,7 @@ data "aws_ssm_parameter" "private_subnet_ids" {
 data "aws_ssm_parameter" "sg_aurora_id" {
   name = "${local.network_ssm_prefix}/sg_aurora_id"
 }
+
+data "aws_ssm_parameter" "sg_valkey_id" {
+  name = "${local.network_ssm_prefix}/sg_valkey_id"
+}
