@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # init + plan one stack for the env's power state; apply/destroy apply the saved plan (P2-T08).
 #   usage: terraform-stack.sh <plan|apply|destroy> <stack>
-#   env:   ENVIRONMENT, STATE, IMAGE_TAG (app), TF_VAR_*, ALLOWED_CHANGES (optional address regex)
+#   env:   ENVIRONMENT, STATE, IMAGE_TAG (app), TF_VAR_*, ALLOWED_CHANGES (optional regex over "<actions> <address>")
 # plan writes plan.txt and changes=true|false to $GITHUB_OUTPUT.
 set -euo pipefail
 
@@ -32,7 +32,7 @@ fi
 # The power state wins over the tfvars, so applying never wakes the env (ADR-0013).
 case "$stack:$power_state" in
   network:hibernated) tf_args+=(-var enable_nat=false -var enable_interface_endpoints=false) ;;
-  # data:hibernated: P4-T05 adds -var enable_valkey=false here.
+  data:hibernated) tf_args+=(-var enable_valkey=false) ;; # P4-T05
   app:asleep) tf_args+=(-var api_min_count=0) ;; # the autoscaling min is 0 while asleep (P2-T09)
 esac
 if [ "$stack" = "app" ]; then
@@ -43,14 +43,14 @@ fi
 
 [ "$mode" = "destroy" ] && tf_args+=(-destroy)
 
-# env-power: fail on changes outside ALLOWED_CHANGES (ADR-0013).
+# env-power: fail on any "<actions> <address>" outside ALLOWED_CHANGES (ADR-0013).
 assert_only_allowed_changes() {
   local unexpected
   unexpected=$(terraform -chdir="$stack_dir" show -json "$PLAN_FILE" | jq -r --arg allowed "$ALLOWED_CHANGES" '
     .resource_changes[]?
     | select(.change.actions != ["no-op"] and .change.actions != ["read"])
-    | select(.address | test($allowed) | not)
-    | "\(.change.actions | join("+")) \(.address)"')
+    | "\(.change.actions | join("+")) \(.address)"
+    | select(test($allowed) | not)')
   if [ -n "$unexpected" ]; then
     echo "::error::$stack: changes outside the allowlist ($ALLOWED_CHANGES); nothing applied"
     echo "$unexpected"

@@ -13,6 +13,10 @@ locals {
     jwt_access_secret_arn  = aws_secretsmanager_secret.jwt["access"].arn
     jwt_refresh_secret_arn = aws_secretsmanager_secret.jwt["refresh"].arn
     log_group_api          = aws_cloudwatch_log_group.api.name
+    valkey_api_secret_arn  = aws_secretsmanager_secret.valkey_api.arn
+    # Kept while hibernated so app plans still work; hibernate only updates the endpoint.
+    valkey_endpoint = var.enable_valkey ? aws_elasticache_serverless_cache.valkey[0].endpoint[0].address : "disabled"
+    valkey_port     = var.enable_valkey ? tostring(aws_elasticache_serverless_cache.valkey[0].endpoint[0].port) : "6379"
   }
 }
 

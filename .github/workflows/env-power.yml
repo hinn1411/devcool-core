@@ -21,8 +21,9 @@ env:
   AWS_REGION: us-east-1
   TF_IN_AUTOMATION: "true"
   MODE: ${{ inputs.mode || 'hibernate' }} # schedule has no inputs
-  # data changes env-power may apply; empty until P4-T05 (Valkey).
-  DATA_ALLOWED_CHANGES: "^$"
+  # The only data changes env-power may apply (ADR-0013): the Valkey cache and its endpoint param.
+  DATA_ALLOWED_CHANGES_HIBERNATE: '^(delete aws_elasticache_serverless_cache\.valkey\[0\]|update aws_ssm_parameter\.data\["valkey_endpoint"\])$'
+  DATA_ALLOWED_CHANGES_RESUME: '^(create aws_elasticache_serverless_cache\.valkey\[0\]|update aws_ssm_parameter\.data\["valkey_endpoint"\])$'
 
 jobs:
   power:
@@ -106,7 +107,7 @@ jobs:
           .github/scripts/terraform-stack.sh destroy app
           # A data failure (e.g. the guard) mustn't leave NAT and endpoints billing.
           data_failed=false
-          STATE=hibernated ALLOWED_CHANGES="$DATA_ALLOWED_CHANGES" .github/scripts/terraform-stack.sh apply data || data_failed=true
+          STATE=hibernated ALLOWED_CHANGES="$DATA_ALLOWED_CHANGES_HIBERNATE" .github/scripts/terraform-stack.sh apply data || data_failed=true
           STATE=hibernated .github/scripts/terraform-stack.sh apply network
           .github/scripts/wait-for-health.sh "${{ steps.env_state.outputs.domain }}" 502
           if [ "$data_failed" = true ]; then
@@ -124,7 +125,7 @@ jobs:
           PREVIOUS_STATE: ${{ steps.env_state.outputs.state }}
         run: |
           STATE=awake .github/scripts/terraform-stack.sh apply network
-          STATE=awake ALLOWED_CHANGES="$DATA_ALLOWED_CHANGES" .github/scripts/terraform-stack.sh apply data
+          STATE=awake ALLOWED_CHANGES="$DATA_ALLOWED_CHANGES_RESUME" .github/scripts/terraform-stack.sh apply data
           # 0 tasks until migrated; awake keeps its tasks.
           first_app_state=asleep
           [ "$PREVIOUS_STATE" = "awake" ] && first_app_state=awake
