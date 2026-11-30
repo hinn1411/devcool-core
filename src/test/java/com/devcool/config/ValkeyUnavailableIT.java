@@ -1,6 +1,7 @@
 package com.devcool.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class ValkeyUnavailableIT {
 
   @Autowired MockMvc mvc;
+  @Autowired ValkeyStartupCheck startupCheck;
 
   // The ALB checks /readiness; env-power and deploy.yml poll /actuator/health.
   @ParameterizedTest
@@ -42,8 +44,13 @@ class ValkeyUnavailableIT {
     mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
   }
 
+  /**
+   * Runs the check itself: the context is shared (TicketValkeyDownIT), so whichever class starts it
+   * first gets the startup log.
+   */
   @Test
   void startupLogsAWarning_whenValkeyIsUnreachable(CapturedOutput output) {
+    assertThatCode(() -> startupCheck.run(null)).doesNotThrowAnyException();
     assertThat(output).contains("Valkey unreachable");
   }
 }
