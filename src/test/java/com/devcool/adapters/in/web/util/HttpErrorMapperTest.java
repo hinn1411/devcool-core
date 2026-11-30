@@ -36,7 +36,8 @@ class HttpErrorMapperTest {
     "FORBIDDEN, FORBIDDEN",
     "OK, OK",
     "CREATED, CREATED",
-    "INTERNAL_SERVER_ERROR, INTERNAL_SERVER_ERROR"
+    "INTERNAL_SERVER_ERROR, INTERNAL_SERVER_ERROR",
+    "SERVICE_UNAVAILABLE, SERVICE_UNAVAILABLE" // Valkey down: the client retries (P4-T06)
   })
   void toHttpStatus_definedErrorCodes_returnsExpectedStatus(
       ErrorCode domainCode, HttpStatus expected) {
@@ -48,7 +49,7 @@ class HttpErrorMapperTest {
   @EnumSource(
       value = ErrorCode.class,
       mode = EnumSource.Mode.EXCLUDE,
-      names = {"OK", "CREATED", "INTERNAL_SERVER_ERROR"})
+      names = {"OK", "CREATED", "INTERNAL_SERVER_ERROR", "SERVICE_UNAVAILABLE"})
   void toHttpStatus_clientErrorsAre4xx(ErrorCode errorCode) {
     HttpStatus mappedHttpCode = HttpErrorMapper.toHttpStatus(errorCode);
     assertThat(mappedHttpCode.value()).as("HTTP status for %s", errorCode).isBetween(400, 499);

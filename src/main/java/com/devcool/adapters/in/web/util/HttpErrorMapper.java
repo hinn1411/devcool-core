@@ -40,6 +40,7 @@ public class HttpErrorMapper {
       case OK -> HttpStatus.OK;
       case CREATED -> HttpStatus.CREATED;
       case INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
+      case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
     };
   }
 }

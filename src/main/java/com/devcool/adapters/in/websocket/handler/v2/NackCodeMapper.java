@@ -44,7 +44,7 @@ public final class NackCodeMapper {
               FORBIDDEN,
               MESSAGE_EDIT_WINDOW_CLOSED ->
           NackCode.FORBIDDEN;
-      case OK, CREATED, INTERNAL_SERVER_ERROR -> NackCode.INTERNAL;
+      case OK, CREATED, INTERNAL_SERVER_ERROR, SERVICE_UNAVAILABLE -> NackCode.INTERNAL;
     };
   }
 }
