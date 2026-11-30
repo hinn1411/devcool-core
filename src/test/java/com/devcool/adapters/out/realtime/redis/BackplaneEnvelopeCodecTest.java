@@ -1,0 +1,83 @@
+package com.devcool.adapters.out.realtime.redis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.devcool.domain.chat.model.MessageDeletedEvent;
+import com.devcool.domain.chat.model.MessageEvent;
+import com.devcool.domain.chat.model.MessageUpdatedEvent;
+import com.devcool.domain.chat.model.ReactionEvent;
+import com.devcool.domain.chat.model.ReadReceiptEvent;
+import com.devcool.domain.chat.model.RealtimeEvent;
+import com.devcool.domain.chat.model.enums.ContentType;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import java.time.Instant;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/** P4-T08 criterion 7: every event survives the wire; unknown input is dropped, not thrown. */
+class BackplaneEnvelopeCodecTest {
+
+  private static final Instant AT = Instant.parse("2026-11-30T10:00:00Z");
+
+  private final BackplaneEnvelopeCodec codec =
+      new BackplaneEnvelopeCodec(JsonMapper.builder().findAndAddModules().build());
+
+  /** One per {@link RealtimeEvent} subtype: a new permitted type must be added here. */
+  static Stream<RealtimeEvent> everyEventType() {
+    return Stream.of(
+        new MessageEvent(42L, 7L, ContentType.TEXT, "hi", 500L, 9L, AT, 499L),
+        sampleUpdated(),
+        new MessageDeletedEvent(42L, 500L, 9L, AT),
+        new ReactionEvent(42L, 500L, "👍", 7L, true),
+        new ReadReceiptEvent(42L, 7L, 9L));
+  }
+
+  @ParameterizedTest
+  @MethodSource("everyEventType")
+  void roundTrips_everyEventType(RealtimeEvent event) {
+    BackplaneEnvelope envelope = new BackplaneEnvelope("node-a", "c-1", event);
+
+    assertThat(codec.decode(codec.encode(envelope))).contains(envelope);
+  }
+
+  @Test
+  void roundTrips_aRestOriginWithoutConnectionId() {
+    BackplaneEnvelope envelope =
+        new BackplaneEnvelope("node-a", null, new MessageDeletedEvent(42L, 500L, 9L, AT));
+
+    assertThat(codec.decode(codec.encode(envelope))).contains(envelope);
+  }
+
+  @Test
+  void decode_unknownEventType_isEmpty() {
+    String fromANewerNode =
+        """
+        {"v":1,"originNodeId":"node-b","originConnectionId":"c-1",
+         "type":"PresenceEvent","event":{"channelId":42}}
+        """;
+
+    assertThat(codec.decode(fromANewerNode)).isEmpty();
+  }
+
+  @Test
+  void decode_unknownVersion_isEmpty() {
+    String json =
+        codec
+            .encode(
+                new BackplaneEnvelope("node-a", "c-1", new MessageDeletedEvent(42L, 1L, 1L, AT)))
+            .replace("\"v\":1", "\"v\":2");
+
+    assertThat(codec.decode(json)).isEmpty();
+  }
+
+  @Test
+  void decode_malformedJson_isEmpty() {
+    assertThat(codec.decode("{not json")).isEmpty();
+  }
+
+  private static MessageUpdatedEvent sampleUpdated() {
+    return new MessageUpdatedEvent(42L, 500L, 9L, AT, "edited", 2, AT.plusSeconds(60));
+  }
+}

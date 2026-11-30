@@ -28,6 +28,7 @@ public class DeliverToLocalConnectionsService implements DeliverToLocalConnectio
   private final ConnectionRegistryPort connectionRegistryPort;
   private final MemberPort memberPort;
   private final LocalEmitterPort localEmitterPort;
+  private final LocalChannelSubscriptions localChannelSubscriptions;
 
   /**
    * On the sending node this runs in {@code afterCommit}, so the sender's DB connection is still

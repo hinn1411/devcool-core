@@ -18,14 +18,15 @@ public class InMemoryConnectionRegistryAdapter implements ConnectionRegistryPort
   }
 
   @Override
-  public void removeConnection(String connectionId) {
+  public Set<Long> removeConnection(String connectionId) {
     if (connectionId == null) {
-      return;
+      return Set.of();
     }
     connectionToUser.remove(connectionId);
     for (Set<String> connections : channelToConnections.values()) {
       connections.remove(connectionId);
     }
+    return Set.of(); // Red stub (P4-T08)
   }
 
   @Override
@@ -34,9 +35,9 @@ public class InMemoryConnectionRegistryAdapter implements ConnectionRegistryPort
   }
 
   @Override
-  public void subscribe(String connectionId, Long channelId) {
+  public boolean subscribe(String connectionId, Long channelId) {
     if (!connectionToUser.containsKey(connectionId)) {
-      return;
+      return false;
     }
     Set<String> connections =
         channelToConnections.computeIfAbsent(channelId, k -> ConcurrentHashMap.newKeySet());
@@ -45,22 +46,25 @@ public class InMemoryConnectionRegistryAdapter implements ConnectionRegistryPort
     if (!connectionToUser.containsKey(connectionId)) {
       connections.remove(connectionId);
     }
+    return false; // Red stub (P4-T08)
   }
 
   @Override
-  public void unsubscribe(String connectionId, Long channelId) {
+  public boolean unsubscribe(String connectionId, Long channelId) {
     Set<String> connections = channelToConnections.get(channelId);
     if (connections != null) {
       connections.remove(connectionId);
     }
+    return false; // Red stub (P4-T08)
   }
 
   @Override
-  public void unsubscribeUser(Long userId, Long channelId) {
+  public int unsubscribeUser(Long userId, Long channelId) {
     Set<String> connections = channelToConnections.get(channelId);
     if (connections != null) {
       connections.removeIf(connection -> Objects.equals(userId, connectionToUser.get(connection)));
     }
+    return 0; // Red stub (P4-T08)
   }
 
   @Override

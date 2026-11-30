@@ -4,7 +4,7 @@ import com.devcool.domain.chat.model.RealtimeEvent;
 import com.devcool.domain.chat.port.in.DeliverToLocalConnectionsUseCase;
 import com.devcool.domain.chat.port.out.RealtimeBackplanePort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 /**
@@ -13,7 +13,6 @@ import org.springframework.stereotype.Component;
  * Only one {@code RealtimeBackplanePort} bean may exist.
  */
 @Component
-@RequiredArgsConstructor
 @SuppressFBWarnings(
     value = "EI_EXPOSE_REP2",
     justification = "Spring injects shared singleton beans; they are not owned state")
@@ -21,8 +20,24 @@ public class InProcessBackplaneAdapter implements RealtimeBackplanePort {
 
   private final DeliverToLocalConnectionsUseCase deliverToLocalConnections;
 
+  /** Lazy: delivery's self-heal unsubscribes through this backplane (a cycle otherwise). */
+  public InProcessBackplaneAdapter(
+      @Lazy DeliverToLocalConnectionsUseCase deliverToLocalConnections) {
+    this.deliverToLocalConnections = deliverToLocalConnections;
+  }
+
   @Override
   public void publish(RealtimeEvent event, String originConnectionId) {
     deliverToLocalConnections.deliver(event, originConnectionId);
+  }
+
+  @Override
+  public void subscribe(Long channelId) {
+    throw new UnsupportedOperationException("P4-T08 Red");
+  }
+
+  @Override
+  public void unsubscribe(Long channelId) {
+    throw new UnsupportedOperationException("P4-T08 Red");
   }
 }

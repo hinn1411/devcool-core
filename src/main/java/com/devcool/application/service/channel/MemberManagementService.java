@@ -1,5 +1,6 @@
 package com.devcool.application.service.channel;
 
+import com.devcool.application.service.chat.LocalChannelSubscriptions;
 import com.devcool.domain.channel.exception.InvalidChannelConfigException;
 import com.devcool.domain.channel.model.ChannelAccessInfo;
 import com.devcool.domain.channel.model.enums.ChannelType;
@@ -11,7 +12,6 @@ import com.devcool.domain.channel.port.in.command.LeaveChannelCommand;
 import com.devcool.domain.channel.port.in.command.RemoveMemberCommand;
 import com.devcool.domain.channel.port.in.command.TransferLeaderCommand;
 import com.devcool.domain.channel.port.out.ChannelPort;
-import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
 import com.devcool.domain.common.ForbiddenException;
 import com.devcool.domain.member.exception.MemberNotFoundException;
 import com.devcool.domain.member.model.enums.MemberType;
@@ -38,17 +38,17 @@ public class MemberManagementService
   private final ChannelPort channelPort;
   private final MemberPort memberPort;
   private final ChannelAuthorizer channelAuthorizer;
-  private final ConnectionRegistryPort connectionRegistryPort;
+  private final LocalChannelSubscriptions localChannelSubscriptions;
 
   public MemberManagementService(
       ChannelPort channelPort,
       MemberPort memberPort,
       ChannelAuthorizer channelAuthorizer,
-      ConnectionRegistryPort connectionRegistryPort) {
+      LocalChannelSubscriptions localChannelSubscriptions) {
     this.channelPort = channelPort;
     this.memberPort = memberPort;
     this.channelAuthorizer = channelAuthorizer;
-    this.connectionRegistryPort = connectionRegistryPort;
+    this.localChannelSubscriptions = localChannelSubscriptions;
   }
 
   @Override
@@ -124,14 +124,14 @@ public class MemberManagementService
    */
   private void cutOffLivePushesAfterCommit(Long userId, Long channelId) {
     if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-      connectionRegistryPort.unsubscribeUser(userId, channelId);
+      localChannelSubscriptions.unsubscribeUser(userId, channelId);
       return;
     }
     TransactionSynchronizationManager.registerSynchronization(
         new TransactionSynchronization() {
           @Override
           public void afterCommit() {
-            connectionRegistryPort.unsubscribeUser(userId, channelId);
+            localChannelSubscriptions.unsubscribeUser(userId, channelId);
           }
         });
   }

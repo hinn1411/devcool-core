@@ -48,12 +48,13 @@ class DeliverToLocalConnectionsServiceTest {
   @Mock private ConnectionRegistryPort registry;
   @Mock private MemberPort memberPort;
   @Mock private LocalEmitterPort emitter;
+  @Mock private LocalChannelSubscriptions subscriptions;
 
   private DeliverToLocalConnectionsService service;
 
   @BeforeEach
   void setUp() {
-    service = new DeliverToLocalConnectionsService(registry, memberPort, emitter);
+    service = new DeliverToLocalConnectionsService(registry, memberPort, emitter, subscriptions);
     lenient()
         .when(registry.getUserId(any()))
         .thenAnswer(inv -> CONNECTIONS.get(inv.getArgument(0)));
@@ -70,8 +71,8 @@ class DeliverToLocalConnectionsServiceTest {
     verify(emitter).send("c-member-2", EVENT);
     verify(emitter, never()).send(eq("c-sender"), any());
     verify(emitter, never()).send(eq("c-removed"), any());
-    verify(registry).unsubscribeUser(REMOVED, CHANNEL);
-    verify(registry, never()).unsubscribeUser(eq(MEMBER), anyLong());
+    verify(subscriptions).unsubscribeUser(REMOVED, CHANNEL);
+    verify(subscriptions, never()).unsubscribeUser(eq(MEMBER), anyLong());
   }
 
   @Test

@@ -24,6 +24,7 @@ class ConnectionServiceTest {
 
   @Mock private ChannelAuthorizer channelAuthorizer;
   @Mock private ConnectionRegistryPort connectionRegistryPort;
+  @Mock private LocalChannelSubscriptions localChannelSubscriptions;
   @InjectMocks private ConnectionService service;
 
   @Test
@@ -34,10 +35,10 @@ class ConnectionServiceTest {
   }
 
   @Test
-  void disconnect_removesTheConnection() {
+  void disconnect_removesTheConnectionFromEveryChannel() {
     service.disconnect(new DisconnectCommand("conn-1"));
 
-    verify(connectionRegistryPort).removeConnection("conn-1");
+    verify(localChannelSubscriptions).removeConnection("conn-1");
   }
 
   @Test
@@ -45,7 +46,7 @@ class ConnectionServiceTest {
     service.subscribe(new SubscribeCommand("conn-1", 7L, 42L));
 
     verify(channelAuthorizer).requireMember(42L, 7L);
-    verify(connectionRegistryPort).subscribe("conn-1", 42L);
+    verify(localChannelSubscriptions).subscribe("conn-1", 42L);
   }
 
   @Test
@@ -54,15 +55,16 @@ class ConnectionServiceTest {
 
     assertThatThrownBy(() -> service.subscribe(new SubscribeCommand("conn-1", 7L, 42L)))
         .isInstanceOf(ForbiddenException.class);
-    verifyNoInteractions(connectionRegistryPort);
+    verifyNoInteractions(connectionRegistryPort, localChannelSubscriptions);
   }
 
   @Test
   void unsubscribe_dropsOnlyThisConnectionFromTheChannel() {
     service.unsubscribe(new UnsubscribeCommand("conn-1", 42L));
 
-    verify(connectionRegistryPort).unsubscribe("conn-1", 42L);
-    verifyNoMoreInteractions(connectionRegistryPort);
+    verify(localChannelSubscriptions).unsubscribe("conn-1", 42L);
+    verifyNoMoreInteractions(localChannelSubscriptions);
+    verifyNoInteractions(connectionRegistryPort);
     verifyNoInteractions(channelAuthorizer);
   }
 }

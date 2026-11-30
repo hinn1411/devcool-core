@@ -22,6 +22,7 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
 
   private final ChannelAuthorizer channelAuthorizer;
   private final ConnectionRegistryPort connectionRegistryPort;
+  private final LocalChannelSubscriptions localChannelSubscriptions;
 
   @Override
   public void connect(ConnectCommand command) {
