@@ -40,7 +40,7 @@ public class ChannelEventPublisher {
   /** Never throws: the change is committed, and events are at-most-once (ADR-0006). */
   private void publish(RealtimeEvent event, String originConnectionId) {
     try {
-      throw new UnsupportedOperationException();
+      realtimeBackplanePort.publish(event, originConnectionId);
     } catch (RuntimeException ex) {
       log.warn(
           "Publish of {} in channel {} failed",

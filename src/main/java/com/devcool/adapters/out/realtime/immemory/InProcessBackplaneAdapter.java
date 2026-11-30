@@ -19,6 +19,6 @@ public class InProcessBackplaneAdapter implements RealtimeBackplanePort {
 
   @Override
   public void publish(RealtimeEvent event, String originConnectionId) {
-    throw new UnsupportedOperationException();
+    deliverToLocalConnections.deliver(event, originConnectionId);
   }
 }
