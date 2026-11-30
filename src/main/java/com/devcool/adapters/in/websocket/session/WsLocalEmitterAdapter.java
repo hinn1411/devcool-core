@@ -13,7 +13,7 @@ import com.devcool.domain.chat.model.MessageUpdatedEvent;
 import com.devcool.domain.chat.model.ReactionEvent;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
-import com.devcool.domain.chat.port.out.RealtimeEmitterPort;
+import com.devcool.domain.chat.port.out.LocalEmitterPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.io.IOException;
@@ -25,15 +25,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
 
-/** Outbound side of the WS adapter; shares {@link SessionRegistry}. Replaced in P4 (ADR-0006). */
+/** Writes to this node's sockets; shares {@link SessionRegistry}. Called by local delivery. */
 @Component
 @RequiredArgsConstructor
 @SuppressFBWarnings(
     value = "EI_EXPOSE_REP2",
     justification = "Spring injects shared singleton beans; they are not owned state")
-public class SessionEmitterAdapter implements RealtimeEmitterPort {
+public class WsLocalEmitterAdapter implements LocalEmitterPort {
 
-  private static final Logger log = LoggerFactory.getLogger(SessionEmitterAdapter.class);
+  private static final Logger log = LoggerFactory.getLogger(WsLocalEmitterAdapter.class);
   private final SessionRegistry sessionRegistry;
   private final FrameWriter writer;
 

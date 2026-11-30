@@ -25,7 +25,7 @@ It describes the code **after P3** (protocol v1, a single-node registry). The `a
  │ ▶ MdcHandlerDecorator ▶ ChatHandler                     │
  │      EnumMap<FrameType, FrameAction> dispatcher         │
  │      Subscribe / Unsubscribe / SendMessage / Ping       │
- │ FrameWriter · SessionRegistry · SessionEmitterAdapter ◀─┼──┐
+ │ FrameWriter · SessionRegistry · WsLocalEmitterAdapter ◀─┼──┐
  └────────┬─────────────────────────┬──────────────────────┘  │
           │ ConnectionLifecycle-    │ SendMessageUseCase      │
           │ UseCase, ChannelSub-    │                         │
@@ -36,14 +36,14 @@ It describes the code **after P3** (protocol v1, a single-node registry). The `a
  └────────┬─────────────────────────┬──────────────────────┘  │
           │ outbound ports          │                         │
  ┌────────▼─────────────────────────▼──────────────────────┐  │
- │ ConnectionRegistryPort      RealtimeEmitterPort ────────┼──┘
+ │ ConnectionRegistryPort      LocalEmitterPort ────────┼──┘
  └────────┬────────────────────────────────────────────────┘
  ┌────────▼─ adapters/out/realtime/immemory ───────────────┐
  │ InMemoryConnectionRegistryAdapter (2 ConcurrentHashMaps)│
  └─────────────────────────────────────────────────────────┘
 ```
 
-`RealtimeEmitterPort` is implemented **inside the inbound adapter** (`SessionEmitterAdapter`, `adapters/in/websocket/session`). The socket is a bidirectional transport, so the session map and the code that writes to it stay in one adapter package, and `adapters/in` and `adapters/out` never import each other (`.claude/rules/hexagonal.md`). `SendMessageService` also calls `SaveMessageUseCase` (→ `MessageService` → PostgreSQL) before it touches the registry. Everything realtime-specific sits behind the two outbound ports, and that is what makes the options in §6 possible.
+`LocalEmitterPort` is implemented **inside the inbound adapter** (`WsLocalEmitterAdapter`, `adapters/in/websocket/session`). The socket is a bidirectional transport, so the session map and the code that writes to it stay in one adapter package, and `adapters/in` and `adapters/out` never import each other (`.claude/rules/hexagonal.md`). `SendMessageService` also calls `SaveMessageUseCase` (→ `MessageService` → PostgreSQL) before it touches the registry. Everything realtime-specific sits behind the two outbound ports, and that is what makes the options in §6 possible.
 
 **The protocol (v1).** One endpoint, `/ws` (`WebSocketConfig.java:25`), one JSON frame per message. ADR-0005 replaces it with v2 in P4.
 
@@ -134,7 +134,7 @@ Keep these whatever you choose in §6.
 - **Commit, then ACK, then broadcast.** Only committed messages are ever acknowledged or pushed (`SendMessageService:31-38`).
 - **Server-derived identity.** §2. No client-supplied user or connection id.
 - **Authorization at subscribe, and revocation on remove/leave.** Membership is checked before the registry is touched, and losing membership unsubscribes every connection of that user.
-- **Framework-free ports.** `ConnectionRegistryPort` and `RealtimeEmitterPort` take a `String` connection id and a domain `MessageEvent`, not a `WebSocketSession` or a DTO. Swapping the adapter does not touch `domain/`.
+- **Framework-free ports.** `ConnectionRegistryPort` and `LocalEmitterPort` take a `String` connection id and a domain `MessageEvent`, not a `WebSocketSession` or a DTO. Swapping the adapter does not touch `domain/`.
 - **Events can be ordered, deduplicated and resumed.** Every push and SEND ACK carries `messageId`, `seq` and `createdTime`. **Fixed in P3-T03/T04** (was §5.4).
 - **A catch-up path already exists.** `GET /api/v1/channels/{id}/messages?cursorId=` is built and working. It is what makes a lossy push acceptable (§7).
 - **A frame-level domain error does not close the socket.** `ChatHandler.dispatch` (`:87-98`) turns a `DomainException` into an `ERROR` frame (04 §7). Any other exception still escapes, and Spring closes the socket with 1011 (§7, Stage 1).
@@ -166,7 +166,7 @@ Keep these whatever you choose in §6.
 
 ### 5.2 Sending is blocking and unsynchronized
 
-The fan-out runs on the *sender's* thread. `SessionEmitterAdapter.send` (`:28-40`) calls `FrameWriter.send`, which calls `session.sendMessage` on the raw session (`FrameWriter:30-31`). Spring's reference documentation says *(docs)* that with the raw `WebSocketHandler` API the application must synchronize sending, because the underlying standard (JSR-356) session does not support concurrent sends, and that `ConcurrentWebSocketSessionDecorator` is the tool for it. Two consequences:
+The fan-out runs on the *sender's* thread. `WsLocalEmitterAdapter.send` (`:28-40`) calls `FrameWriter.send`, which calls `session.sendMessage` on the raw session (`FrameWriter:30-31`). Spring's reference documentation says *(docs)* that with the raw `WebSocketHandler` API the application must synchronize sending, because the underlying standard (JSR-356) session does not support concurrent sends, and that `ConcurrentWebSocketSessionDecorator` is the tool for it. Two consequences:
 
 - **Concurrent writes** to one recipient from two senders' threads. Details and fix: 04 §2. The failing behaviour is documented but was not reproduced in this repo. The adapter catches `IOException | IllegalStateException` per recipient and logs it (at-most-once), so one broken recipient no longer aborts the loop.
 - **One slow client stalls the sender's thread.** The loop is sequential and each send blocks (04 §2). The sender's ACK no longer waits for it, since the ACK is written before the fan-out (§3), but the sender's next frame does. The decorator's send-time and buffer limits *(docs)* are the missing bound.
@@ -234,7 +234,7 @@ Every node still tracks only its own sockets. A message is published once and ev
 
 #### B. Redis Pub/Sub
 
-*In the hexagon:* a new `RealtimeEmitterPort.broadcastToChannel`. A `RedisBackplaneAdapter` publishes, and a listener on each node calls a local-delivery use case.
+*In the hexagon:* a new `LocalEmitterPort.broadcastToChannel`. A `RedisBackplaneAdapter` publishes, and a listener on each node calls a local-delivery use case.
 
 ```
   A          B          C       1. Task 1: save ──▶ PG
@@ -401,7 +401,7 @@ Every node still tracks only its own sockets. A message is published once and ev
 
 #### E. A managed realtime layer (API Gateway WebSocket API, Ably, Pusher, Centrifugo)
 
-*In the hexagon:* `RealtimeEmitterPort` gets an adapter that calls the vendor to push. Connection lifecycle moves out of `ChatHandler` into route handlers.
+*In the hexagon:* `LocalEmitterPort` gets an adapter that calls the vendor to push. Connection lifecycle moves out of `ChatHandler` into route handlers.
 
 ```
  clients ⇄ ┌──────────────────────────────┐   1 routes: $connect, subscribe,
@@ -489,7 +489,7 @@ The registry bugs found while testing it (the `null` return, the `unsubscribe` N
 
 **B** (Redis/Valkey pub/sub, ADR-0006). **J** or **C** were the alternatives: J if you would rather not run Redis, C for two or three tasks and no new service.
 
-The key refactor is the same for all three: move the fan-out loop out of `SendMessageService` to the delivery side.
+The key refactor is the same for all three: move the fan-out loop out of `SendMessageService` to the delivery side. **Done in P4-T07** (brief: `docs/journal/briefs/P4-T07.md`).
 
 ```
  Task 1                                     Task 2  (same code)
@@ -497,7 +497,7 @@ The key refactor is the same for all three: move the fan-out loop out of `SendMe
 │ SendMessageService        │             │ BackplaneListener         │
 │  1 save ──▶ PG            │             │   │ event                 │
 │  2 broadcastToChannel     │             │   ▼                       │
-│    (RealtimeEmitterPort)  │             │ DeliverToLocalConnections │
+│    (LocalEmitterPort)  │             │ DeliverToLocalConnections │
 │       │                   │             │   (inbound use case)      │
 │       ▼                   │             │   │ registry (local)      │
 │ BackplaneAdapter ─────────┼─▶ backplane ┼──▶│ sessions (local)      │
@@ -505,7 +505,7 @@ The key refactor is the same for all three: move the fan-out loop out of `SendMe
  every task also runs a listener, and skips originConnectionId when delivering
 ```
 
-- The port changes from today's `RealtimeEmitterPort.send(connectionId, MessageEvent)` to `broadcastToChannel(channelId, event, originConnectionId)`. The loop over connections (`SendMessageService:42-50`) moves into a local-delivery use case that the backplane listener calls on every node.
+- **Done (P4-T07):** `ChannelEventPublisher` calls `RealtimeBackplanePort.publish(event, originConnectionId)`. The loop over connections moved into `DeliverToLocalConnectionsService`, which re-checks membership with one query and writes through `LocalEmitterPort`. Until P4-T08, `InProcessBackplaneAdapter` calls it directly.
 - The payload carries `originConnectionId` (so the sender's own connection is still skipped) and the `messageId`/`seq` that `MessageEvent` already has (so clients can dedupe and order).
 - `unsubscribeUser` (remove/leave) must reach every node too: ADR-0006's cross-node `chat:user:{id}` "removed" event (P4-T08).
 - At-most-once is acceptable **because** of §4: the database is the source of truth, and a client that reconnects catches up over the cursor endpoint.

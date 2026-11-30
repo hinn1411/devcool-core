@@ -6,6 +6,7 @@ import com.devcool.domain.member.model.enums.MemberType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -16,6 +17,15 @@ public interface MemberRepository extends JpaRepository<MemberEntity, Long> {
   List<MemberEntity> findByChannel_IdAndUser_IdIn(Long channelId, Collection<Long> userIds);
 
   boolean existsByChannel_IdAndUser_Id(Long channelId, Long userId);
+
+  @Query(
+      """
+      SELECT m.user.id
+      FROM MemberEntity m
+      WHERE m.channel.id = :channelId AND m.user.id IN :userIds
+      """)
+  Set<Long> findUserIdsByChannelIdAndUserIdIn(
+      @Param("channelId") Long channelId, @Param("userIds") Collection<Long> userIds);
 
   @Query(
       """

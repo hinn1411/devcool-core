@@ -119,7 +119,8 @@ public class MemberManagementService
   /**
    * After commit: before it, a concurrent SUBSCRIBE still sees the member row and would re-add the
    * user, and a rollback would cut off someone still a member. A SUBSCRIBE that read the row just
-   * before commit can still slip in; the fan-out membership re-check in P4 closes that.
+   * before commit can still slip in; {@code DeliverToLocalConnectionsService}'s membership re-check
+   * stops its pushes and unsubscribes it.
    */
   private void cutOffLivePushesAfterCommit(Long userId, Long channelId) {
     if (!TransactionSynchronizationManager.isSynchronizationActive()) {

@@ -69,6 +69,22 @@ class MemberAdapterIT extends AbstractJpaIT {
     assertThat(lastReadSeq(alice, channel)).isZero();
   }
 
+  /** P4-T07: delivery's batched membership re-check. */
+  @Test
+  void findMemberUserIds_returnsOnlyMembersOfThatChannel() {
+    UserEntity bob = user();
+    UserEntity elsewhere = user();
+    UserEntity outsider = user();
+    member(bob, channel);
+    member(elsewhere, channel(elsewhere));
+
+    assertThat(
+            members.findMemberUserIds(
+                channel.getId(),
+                Set.of(alice.getId(), bob.getId(), elsewhere.getId(), outsider.getId())))
+        .containsExactlyInAnyOrder(alice.getId(), bob.getId());
+  }
+
   /** P3-T10: a member added to a channel with history starts with 0 unread. */
   @Test
   void addMembers_startCaughtUpAtLastSeq() {

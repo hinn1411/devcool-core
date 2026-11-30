@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -19,12 +18,10 @@ import com.devcool.domain.chat.model.enums.ContentType;
 import com.devcool.domain.chat.port.in.SaveMessageUseCase;
 import com.devcool.domain.chat.port.in.command.CreateMessageCommand;
 import com.devcool.domain.chat.port.in.command.SendMessageCommand;
-import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
-import com.devcool.domain.chat.port.out.RealtimeEmitterPort;
+import com.devcool.domain.chat.port.out.RealtimeBackplanePort;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,17 +38,13 @@ class SendMessageServiceTest {
   private static final Instant CREATED = Instant.parse("2026-11-01T10:00:00Z");
   private static final SavedMessage SAVED = new SavedMessage(100L, 42L, CREATED, false);
 
-  @Mock private ConnectionRegistryPort connectionRegistryPort;
-  @Mock private RealtimeEmitterPort realtimeEmitterPort;
+  @Mock private RealtimeBackplanePort backplane;
   @Mock private SaveMessageUseCase saveMessageUseCase;
   private SendMessageService service;
 
   @BeforeEach
   void setUp() {
-    service =
-        new SendMessageService(
-            new ChannelEventPublisher(connectionRegistryPort, realtimeEmitterPort),
-            saveMessageUseCase);
+    service = new SendMessageService(new ChannelEventPublisher(backplane), saveMessageUseCase);
   }
 
   @SuppressWarnings("unchecked")
@@ -60,26 +53,22 @@ class SendMessageServiceTest {
   @Test
   void newSend_commitsThenAcksThenPushes() {
     when(saveMessageUseCase.save(any())).thenReturn(SAVED);
-    when(connectionRegistryPort.getConnectionsByChannel(10L)).thenReturn(Set.of("conn-2"));
 
     service.sendMessage(command(), onCommitted);
 
-    InOrder order = inOrder(saveMessageUseCase, onCommitted, realtimeEmitterPort);
+    InOrder order = inOrder(saveMessageUseCase, onCommitted, backplane);
     order.verify(saveMessageUseCase).save(any());
     order.verify(onCommitted).accept(SAVED);
-    order.verify(realtimeEmitterPort).send(eq("conn-2"), any());
+    order.verify(backplane).publish(any(), eq("conn-1"));
   }
 
   @Test
-  void newSend_pushCarriesSavedIdSeqAndCreatedTime_andSkipsTheSender() {
+  void newSend_publishCarriesSavedIdSeqAndCreatedTime_andTheSenderAsOrigin() {
     when(saveMessageUseCase.save(any())).thenReturn(SAVED);
-    when(connectionRegistryPort.getConnectionsByChannel(10L))
-        .thenReturn(Set.of("conn-1", "conn-2"));
 
     service.sendMessage(command(), onCommitted);
 
-    MessageEvent event = pushedTo("conn-2");
-    verify(realtimeEmitterPort, never()).send(eq("conn-1"), any());
+    MessageEvent event = published();
     assertThat(event)
         .extracting(MessageEvent::messageId, MessageEvent::seq, MessageEvent::createdTime)
         .containsExactly(100L, 42L, CREATED);
@@ -88,12 +77,11 @@ class SendMessageServiceTest {
   @Test
   void ackFails_theCommittedMessageIsStillPushed_andTheFailurePropagates() {
     when(saveMessageUseCase.save(any())).thenReturn(SAVED);
-    when(connectionRegistryPort.getConnectionsByChannel(10L)).thenReturn(Set.of("conn-2"));
     UncheckedIOException socketDied = new UncheckedIOException(new IOException("closed"));
     doThrow(socketDied).when(onCommitted).accept(SAVED);
 
     assertThatThrownBy(() -> service.sendMessage(command(), onCommitted)).isSameAs(socketDied);
-    verify(realtimeEmitterPort).send(eq("conn-2"), any());
+    verify(backplane).publish(any(), eq("conn-1"));
   }
 
   @Test
@@ -105,13 +93,12 @@ class SendMessageServiceTest {
 
     // The original send already reached the channel; a retry must not show the message twice.
     verify(onCommitted).accept(original);
-    verifyNoInteractions(connectionRegistryPort, realtimeEmitterPort);
+    verifyNoInteractions(backplane);
   }
 
   @Test
   void markdownSend_pushCarriesMarkdownContentType() {
     when(saveMessageUseCase.save(any())).thenReturn(SAVED);
-    when(connectionRegistryPort.getConnectionsByChannel(10L)).thenReturn(Set.of("conn-2"));
 
     service.sendMessage(
         new SendMessageCommand(
@@ -123,7 +110,7 @@ class SendMessageServiceTest {
             new ClientMsgId(UUID.randomUUID())),
         onCommitted);
 
-    assertThat(pushedTo("conn-2"))
+    assertThat(published())
         .extracting(MessageEvent::contentType, MessageEvent::content)
         .containsExactly(ContentType.MARKDOWN, "# hi **x**");
   }
@@ -131,7 +118,6 @@ class SendMessageServiceTest {
   @Test
   void reply_isSavedAsAReply_andThePushCarriesReplyToId() {
     when(saveMessageUseCase.save(any())).thenReturn(SAVED);
-    when(connectionRegistryPort.getConnectionsByChannel(10L)).thenReturn(Set.of("conn-2"));
 
     service.sendMessage(
         new SendMessageCommand(
@@ -142,12 +128,13 @@ class SendMessageServiceTest {
         ArgumentCaptor.forClass(CreateMessageCommand.class);
     verify(saveMessageUseCase).save(saved.capture());
     assertThat(saved.getValue().replyToId()).isEqualTo(77L);
-    assertThat(pushedTo("conn-2").replyToId()).isEqualTo(77L);
+    assertThat(published().replyToId()).isEqualTo(77L);
   }
 
-  private MessageEvent pushedTo(String connectionId) {
+  /** The published event; the sender's connection travels as the origin, so delivery skips it. */
+  private MessageEvent published() {
     ArgumentCaptor<MessageEvent> event = ArgumentCaptor.forClass(MessageEvent.class);
-    verify(realtimeEmitterPort).send(eq(connectionId), event.capture());
+    verify(backplane).publish(event.capture(), eq("conn-1"));
     return event.getValue();
   }
 

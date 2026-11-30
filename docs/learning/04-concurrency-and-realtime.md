@@ -52,7 +52,7 @@ public void send(WebSocketSession session, Object frame) throws IOException {
 It is called from two independent thread contexts:
 
 - the `FrameAction`s and `ChatHandler` (ACK and ERROR replies), on **that session's own inbound thread**;
-- `SessionEmitterAdapter.send` (`:34`), on **the sending user's thread**, during fan-out.
+- `WsLocalEmitterAdapter.send` (`:34`), on **the sending user's thread**, during fan-out.
 
 `SessionRegistry.java:11` stores the raw session:
 
@@ -199,7 +199,7 @@ Three mistakes stacked:
 
 A serialization bug in the push payload meant **nobody in any channel ever received a message**, and the only evidence was `INFO Ignore emitting response exception!` with nothing to grep for.
 
-**Today** — `adapters/in/websocket/session/SessionEmitterAdapter.java:28-40`:
+**Today** — `adapters/in/websocket/session/WsLocalEmitterAdapter.java:28-40`:
 
 ```java
 WebSocketSession session = sessionRegistry.get(connectionId);
@@ -255,7 +255,7 @@ public void sendMessage(SendMessageCommand command, Consumer<SavedMessage> onCom
 
 The pieces are now connected:
 
-- **The guarantee is a decision.** `RealtimeEmitterPort` is documented as "At-most-once push (ADR-0006)", and the emitter's comment says how a client recovers: "the client catches up by seq".
+- **The guarantee is a decision.** `LocalEmitterPort` is documented as "At-most-once push (ADR-0006)", and the emitter's comment says how a client recovers: "the client catches up by seq".
 - **Events can be ordered, deduplicated and gap-checked.** `MessageEvent` and `MessagePush` carry `messageId`, a per-channel `seq` (ADR-0012) and `createdTime`, and the SEND ACK carries the same three (P3-T04).
 - **The write path is idempotent.** `clientMsgId` is a unique key per sender. A retry returns the original `SavedMessage` with `duplicate = true`, gets the same ACK, and is not pushed a second time (P3-T03).
 - **Order of operations:** commit → ACK → publish.

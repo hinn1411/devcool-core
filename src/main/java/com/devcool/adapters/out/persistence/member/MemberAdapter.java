@@ -32,6 +32,14 @@ public class MemberAdapter implements MemberPort {
   }
 
   @Override
+  public Set<Long> findMemberUserIds(Long channelId, Set<Long> userIds) {
+    if (userIds.isEmpty()) {
+      return Set.of();
+    }
+    return Set.copyOf(repo.findUserIdsByChannelIdAndUserIdIn(channelId, userIds));
+  }
+
+  @Override
   public boolean existMemberOfChannelByUserId(Long channelId, Long userId) {
     return repo.existsByChannel_IdAndUser_Id(channelId, userId);
   }

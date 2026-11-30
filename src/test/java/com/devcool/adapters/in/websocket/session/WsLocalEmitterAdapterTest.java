@@ -40,7 +40,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.SessionLimitExceededException;
 
 /** Push-path backpressure (P4-T01): real decorator over {@link FakeWsSession}s. */
-class SessionEmitterAdapterTest {
+class WsLocalEmitterAdapterTest {
 
   private static final Duration LONG = Duration.ofHours(1);
   private static final Duration NO_WAIT = Duration.ofSeconds(5);
@@ -61,7 +61,7 @@ class SessionEmitterAdapterTest {
   @Test
   void concurrentWritesToOneSession_bothArriveIntact() throws Exception {
     SessionRegistry registry = registry(LONG, DataSize.ofMegabytes(1));
-    SessionEmitterAdapter emitter = emitter(registry);
+    WsLocalEmitterAdapter emitter = emitter(registry);
     FakeWsSession alice = registered(registry, "alice");
     pushStuckOn(alice, emitter);
 
@@ -83,7 +83,7 @@ class SessionEmitterAdapterTest {
   void blockedRecipient_othersStillReceive_andItIsClosedWith4500OnBufferOverflow()
       throws Exception {
     SessionRegistry registry = registry(LONG, DataSize.ofBytes(1));
-    SessionEmitterAdapter emitter = emitter(registry);
+    WsLocalEmitterAdapter emitter = emitter(registry);
     FakeWsSession alice = registered(registry, "alice");
     FakeWsSession bob = registered(registry, "bob");
     FakeWsSession carol = registered(registry, "carol");
@@ -109,7 +109,7 @@ class SessionEmitterAdapterTest {
   @Test
   void overflowClose_runsOffTheCallerThread() throws Exception {
     SessionRegistry registry = registry(LONG, DataSize.ofBytes(1));
-    SessionEmitterAdapter emitter = emitter(registry);
+    WsLocalEmitterAdapter emitter = emitter(registry);
     FakeWsSession bob = registered(registry, "bob");
     pushStuckOn(bob, emitter);
 
@@ -122,7 +122,7 @@ class SessionEmitterAdapterTest {
   @Test
   void blockedRecipient_isClosedWith4500OnSendTimeLimit() throws Exception {
     SessionRegistry registry = registry(Duration.ofMillis(1), DataSize.ofMegabytes(1));
-    SessionEmitterAdapter emitter = emitter(registry);
+    WsLocalEmitterAdapter emitter = emitter(registry);
     FakeWsSession bob = registered(registry, "bob");
     pushStuckOn(bob, emitter);
 
@@ -274,7 +274,7 @@ class SessionEmitterAdapterTest {
     SessionRegistry registry = registry(LONG, DataSize.ofMegabytes(1));
     FakeWsSession alice = registered(registry, "alice");
     ProtocolVersions.mark(registry.get("alice"), 1);
-    SessionEmitterAdapter emitter = emitter(registry);
+    WsLocalEmitterAdapter emitter = emitter(registry);
 
     emitter.send("alice", new MessageUpdatedEvent(42L, 101L, 1L, CREATED, "fixed", 4, EDITED));
     emitter.send("alice", new MessageDeletedEvent(42L, 101L, 1L, CREATED));
@@ -308,7 +308,7 @@ class SessionEmitterAdapterTest {
   }
 
   /** Pushes seq 1 on another thread and waits until it hangs in the write. */
-  private void pushStuckOn(FakeWsSession session, SessionEmitterAdapter emitter)
+  private void pushStuckOn(FakeWsSession session, WsLocalEmitterAdapter emitter)
       throws InterruptedException {
     session.block();
     blocked.add(session);
@@ -339,8 +339,8 @@ class SessionEmitterAdapterTest {
     return session;
   }
 
-  private SessionEmitterAdapter emitter(SessionRegistry registry) {
-    return new SessionEmitterAdapter(registry, new FrameWriter(objectMapper));
+  private WsLocalEmitterAdapter emitter(SessionRegistry registry) {
+    return new WsLocalEmitterAdapter(registry, new FrameWriter(objectMapper));
   }
 
   private static MessageEvent event(Long seq) {
