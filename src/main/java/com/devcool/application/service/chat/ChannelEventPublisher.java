@@ -1,10 +1,8 @@
 package com.devcool.application.service.chat;
 
 import com.devcool.domain.chat.model.RealtimeEvent;
-import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
-import com.devcool.domain.chat.port.out.RealtimeEmitterPort;
+import com.devcool.domain.chat.port.out.RealtimeBackplanePort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,7 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Pushes to the channel's local subscribers after commit, or at once outside a transaction. */
+/** Publishes to the backplane after commit, or at once outside a transaction. */
 @Component
 @RequiredArgsConstructor
 @SuppressFBWarnings(
@@ -22,8 +20,7 @@ public class ChannelEventPublisher {
 
   private static final Logger log = LoggerFactory.getLogger(ChannelEventPublisher.class);
 
-  private final ConnectionRegistryPort connectionRegistryPort;
-  private final RealtimeEmitterPort realtimeEmitterPort;
+  private final RealtimeBackplanePort realtimeBackplanePort;
 
   /** Skips {@code originConnectionId} (null over REST). */
   public void publishAfterCommit(RealtimeEvent event, String originConnectionId) {
@@ -43,12 +40,7 @@ public class ChannelEventPublisher {
   /** Never throws: the change is committed, and events are at-most-once (ADR-0006). */
   private void publish(RealtimeEvent event, String originConnectionId) {
     try {
-      for (String connectionId :
-          connectionRegistryPort.getConnectionsByChannel(event.channelId())) {
-        if (!Objects.equals(originConnectionId, connectionId)) {
-          realtimeEmitterPort.send(connectionId, event);
-        }
-      }
+      throw new UnsupportedOperationException();
     } catch (RuntimeException ex) {
       log.warn(
           "Publish of {} in channel {} failed",

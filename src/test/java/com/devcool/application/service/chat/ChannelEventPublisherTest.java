@@ -2,18 +2,15 @@ package com.devcool.application.service.chat;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.devcool.domain.chat.model.MessageDeletedEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
-import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
-import com.devcool.domain.chat.port.out.RealtimeEmitterPort;
+import com.devcool.domain.chat.port.out.RealtimeBackplanePort;
 import java.time.Instant;
-import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,21 +20,20 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Publish after commit, skip the actor's socket, nothing on rollback. */
+/** P4-T07: publish to the backplane once after commit, nothing on rollback. */
 @ExtendWith(MockitoExtension.class)
 class ChannelEventPublisherTest {
 
   private static final RealtimeEvent EVENT =
       new MessageDeletedEvent(42L, 500L, 9L, Instant.parse("2026-11-26T10:00:00Z"));
 
-  @Mock private ConnectionRegistryPort registry;
-  @Mock private RealtimeEmitterPort emitter;
+  @Mock private RealtimeBackplanePort backplane;
 
   private ChannelEventPublisher publisher;
 
   @BeforeEach
   void setUp() {
-    publisher = new ChannelEventPublisher(registry, emitter);
+    publisher = new ChannelEventPublisher(backplane);
   }
 
   @AfterEach
@@ -48,56 +44,50 @@ class ChannelEventPublisherTest {
   }
 
   @Test
-  void noTransaction_sendsRightAway_toEveryChannelConnectionButTheActors() {
-    when(registry.getConnectionsByChannel(42L)).thenReturn(Set.of("a", "b", "c"));
-
+  void noTransaction_publishesOnceRightAway_withTheActorsConnection() {
     publisher.publishAfterCommit(EVENT, "a");
 
-    verify(emitter).send("b", EVENT);
-    verify(emitter).send("c", EVENT);
-    verify(emitter, never()).send(eq("a"), any());
+    verify(backplane).publish(EVENT, "a");
+    verifyNoMoreInteractions(backplane);
   }
 
   @Test
-  void restCall_withNoActorSocket_sendsToEveryConnection() {
-    when(registry.getConnectionsByChannel(42L)).thenReturn(Set.of("a", "b"));
-
+  void restCall_publishesWithNullOrigin() {
     publisher.publishAfterCommit(EVENT, null);
 
-    verify(emitter).send("a", EVENT);
-    verify(emitter).send("b", EVENT);
+    verify(backplane).publish(EVENT, null);
   }
 
   @Test
-  void insideATransaction_sendsNothingUntilItCommits() {
+  void insideATransaction_publishesNothingUntilItCommits_thenOnce() {
     TransactionSynchronizationManager.initSynchronization();
     publisher.publishAfterCommit(EVENT, "a");
 
-    verifyNoInteractions(registry, emitter);
+    verifyNoInteractions(backplane);
 
-    when(registry.getConnectionsByChannel(42L)).thenReturn(Set.of("a", "b"));
     TransactionSynchronizationManager.getSynchronizations()
         .forEach(TransactionSynchronization::afterCommit);
 
-    verify(emitter).send("b", EVENT);
-    verify(emitter, never()).send(eq("a"), any());
+    verify(backplane).publish(EVENT, "a");
+    verifyNoMoreInteractions(backplane);
   }
 
   @Test
-  void failingRegistryLookup_isLoggedNotThrown() {
-    when(registry.getConnectionsByChannel(42L)).thenThrow(new IllegalStateException("down"));
-
-    assertThatCode(() -> publisher.publishAfterCommit(EVENT, "a")).doesNotThrowAnyException();
-  }
-
-  @Test
-  void rolledBackTransaction_sendsNothing() {
+  void rolledBackTransaction_publishesNothing() {
     TransactionSynchronizationManager.initSynchronization();
     publisher.publishAfterCommit(EVENT, "a");
 
     TransactionSynchronizationManager.getSynchronizations()
         .forEach(s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
 
-    verifyNoInteractions(registry, emitter);
+    verifyNoInteractions(backplane);
+  }
+
+  @Test
+  void failingBackplane_isLoggedNotThrown() {
+    doThrow(new IllegalStateException("down")).when(backplane).publish(any(), any());
+
+    assertThatCode(() -> publisher.publishAfterCommit(EVENT, "a")).doesNotThrowAnyException();
+    verify(backplane).publish(EVENT, "a");
   }
 }

@@ -10,6 +10,9 @@ import java.util.Set;
 public interface MemberPort {
   List<Member> findMembersOfChannelByUserIds(Long channelId, Set<Long> userIds);
 
+  /** The subset of {@code userIds} who are members of the channel, in one query. */
+  Set<Long> findMemberUserIds(Long channelId, Set<Long> userIds);
+
   boolean existMemberOfChannelByUserId(Long channelId, Long userId);
 
   /** The user's role in the channel, or empty when the user is not a member. */

@@ -32,6 +32,11 @@ public class MemberAdapter implements MemberPort {
   }
 
   @Override
+  public Set<Long> findMemberUserIds(Long channelId, Set<Long> userIds) {
+    throw new UnsupportedOperationException();
+  }
+
+  @Override
   public boolean existMemberOfChannelByUserId(Long channelId, Long userId) {
     return repo.existsByChannel_IdAndUser_Id(channelId, userId);
   }

@@ -13,7 +13,7 @@ import com.devcool.domain.chat.model.MessageUpdatedEvent;
 import com.devcool.domain.chat.model.ReactionEvent;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
-import com.devcool.domain.chat.port.out.RealtimeEmitterPort;
+import com.devcool.domain.chat.port.out.LocalEmitterPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.io.IOException;
@@ -31,9 +31,9 @@ import org.springframework.web.socket.WebSocketSession;
 @SuppressFBWarnings(
     value = "EI_EXPOSE_REP2",
     justification = "Spring injects shared singleton beans; they are not owned state")
-public class SessionEmitterAdapter implements RealtimeEmitterPort {
+public class WsLocalEmitterAdapter implements LocalEmitterPort {
 
-  private static final Logger log = LoggerFactory.getLogger(SessionEmitterAdapter.class);
+  private static final Logger log = LoggerFactory.getLogger(WsLocalEmitterAdapter.class);
   private final SessionRegistry sessionRegistry;
   private final FrameWriter writer;
 

@@ -376,7 +376,7 @@ Same engine as `when`/`verify`, but it reads better against Given/When/Then. Pic
 - You `subscribe(...)` for real, instead of stubbing `getConnectionsByChannel` to return whatever you *think* it returns.
 - It behaves like production, including production's bugs (a mock returns `Set.of()` where the real one returns `null`).
 
-Mock when the collaborator is external, slow, or when you need to *verify a command was sent* (`RealtimeEmitterPort`). Use a fake when an in-memory implementation exists and state is what matters.
+Mock when the collaborator is external, slow, or when you need to *verify a command was sent* (`LocalEmitterPort`). Use a fake when an in-memory implementation exists and state is what matters.
 
 **Don't mock value objects.** Build `CreateChannelCommand`, `User`, `Message` and `Media` for real. They're records or Lombok builders, and mocking them only hides bugs.
 
