@@ -4,10 +4,7 @@ import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/**
- * Origins allowed to open {@code /ws} (ADR-0011 §2, CSWSH). Empty fails startup. Web apps only,
- * like {@code WebSocketConfig}: the migrate task has no {@code /ws} and needs no allowlist.
- */
+/** {@code /ws} origin allowlist (ADR-0011). Empty fails startup; web apps only (not migrate). */
 @ConditionalOnWebApplication
 @ConfigurationProperties(prefix = "devcool.ws")
 public record WsOriginProps(List<String> allowedOrigins) {
@@ -17,6 +14,6 @@ public record WsOriginProps(List<String> allowedOrigins) {
       throw new IllegalArgumentException(
           "devcool.ws.allowed-origins must list at least one origin");
     }
-    allowedOrigins = List.copyOf(allowedOrigins);
+    allowedOrigins = List.copyOf(allowedOrigins.stream().map(String::trim).toList());
   }
 }

@@ -9,11 +9,15 @@ import static org.mockito.Mockito.when;
 
 import com.devcool.domain.auth.model.Ticket;
 import com.devcool.domain.auth.port.out.TicketPort;
+import com.devcool.domain.user.model.User;
+import com.devcool.domain.user.model.enums.UserStatus;
+import com.devcool.domain.user.port.out.UserPort;
 import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -25,11 +29,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class TicketServiceTest {
 
   private static final Long USER_ID = 7L;
+  private static final String TICKET = "A".repeat(43);
 
-  /** 32 random bytes, base64url without padding (ADR-0011 §1). */
   private static final String BASE64URL_32_BYTES = "^[A-Za-z0-9_-]{43}$";
 
   @Mock TicketPort ticketPort;
+  @Mock UserPort userPort;
   @InjectMocks TicketService service;
 
   @Test
@@ -53,24 +58,53 @@ class TicketServiceTest {
   }
 
   @Test
-  void redeemReturnsTheIssuerFromTheStore() {
-    when(ticketPort.take("abc")).thenReturn(Optional.of(USER_ID));
+  void redeemReturnsTheActiveIssuer() {
+    when(ticketPort.take(TICKET)).thenReturn(Optional.of(USER_ID));
+    when(userPort.findById(USER_ID)).thenReturn(Optional.of(user(UserStatus.ACTIVE)));
 
-    assertThat(service.redeem("abc")).contains(USER_ID);
+    assertThat(service.redeem(TICKET)).contains(USER_ID);
   }
 
   @Test
   void redeemOfUnknownTicketIsEmpty() {
-    when(ticketPort.take("unknown")).thenReturn(Optional.empty());
+    when(ticketPort.take(TICKET)).thenReturn(Optional.empty());
 
-    assertThat(service.redeem("unknown")).isEmpty();
+    assertThat(service.redeem(TICKET)).isEmpty();
   }
 
   @ParameterizedTest
+  @EnumSource(value = UserStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+  void redeemOfInactiveIssuerIsEmpty(UserStatus status) {
+    when(ticketPort.take(TICKET)).thenReturn(Optional.of(USER_ID));
+    when(userPort.findById(USER_ID)).thenReturn(Optional.of(user(status)));
+
+    assertThat(service.redeem(TICKET)).isEmpty();
+  }
+
+  @Test
+  void redeemOfMissingIssuerIsEmpty() {
+    when(ticketPort.take(TICKET)).thenReturn(Optional.of(USER_ID));
+    when(userPort.findById(USER_ID)).thenReturn(Optional.empty());
+
+    assertThat(service.redeem(TICKET)).isEmpty();
+  }
+
+  /** Malformed input never reaches Valkey. */
+  @ParameterizedTest
   @NullAndEmptySource
-  @ValueSource(strings = {"  "})
-  void redeemOfBlankTicketIsEmptyWithoutTouchingTheStore(String ticket) {
+  @ValueSource(
+      strings = {
+        "  ",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", // 42
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", // 44
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!" // 43, not base64url
+      })
+  void redeemOfMalformedTicketIsEmptyWithoutTouchingTheStore(String ticket) {
     assertThat(service.redeem(ticket)).isEmpty();
-    verifyNoInteractions(ticketPort);
+    verifyNoInteractions(ticketPort, userPort);
+  }
+
+  private static User user(UserStatus status) {
+    return User.builder().id(USER_ID).status(status).build();
   }
 }

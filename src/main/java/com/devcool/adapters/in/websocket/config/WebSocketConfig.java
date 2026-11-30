@@ -25,7 +25,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
     registry
         .addHandler(new MdcHandlerDecorator(handler), "/ws")
         .addInterceptors(authInterceptor)
-        // Spring runs the origin check first, so a foreign origin is 403 before any redeem.
+        // Origin check runs first: a foreign origin is 403 before any redeem.
         .setAllowedOrigins(originProps.allowedOrigins().toArray(String[]::new));
   }
 }

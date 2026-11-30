@@ -22,10 +22,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-/**
- * Valkey down: issuing and redeeming a ticket answer 503, so the client retries instead of logging
- * in again (P4-T06). Same properties as {@code ValkeyUnavailableIT}, so the context is shared.
- */
+/** Valkey down → 503 (client retries). Shares ValkeyUnavailableIT's context. */
 @SpringBootTest(
     properties = {
       "spring.data.redis.host=127.0.0.1",
@@ -48,7 +45,7 @@ class TicketValkeyDownIT {
         .andExpect(status().isServiceUnavailable());
   }
 
-  /** The interceptors run before the upgrade, so MockMvc sees the handshake's status. */
+  /** Interceptors run before the upgrade, so MockMvc sees the status. */
   @Test
   void handshakeReturns503() throws Exception {
     mvc.perform(get("/ws").queryParam("ticket", "x".repeat(43)))

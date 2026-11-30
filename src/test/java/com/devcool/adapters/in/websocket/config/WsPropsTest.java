@@ -1,5 +1,6 @@
 package com.devcool.adapters.in.websocket.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -53,7 +54,7 @@ class WsPropsTest {
         .doesNotThrowAnyException();
   }
 
-  /** No allowlist must fail startup, never fall back to "any origin" (P4-T06). */
+  /** Never fall back to "any origin". */
   @Test
   void emptyAllowedOrigins_areRejected() {
     assertThatThrownBy(() -> new WsOriginProps(null))
@@ -63,5 +64,11 @@ class WsPropsTest {
     assertThatThrownBy(() -> new WsOriginProps(none))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("devcool.ws.allowed-origins");
+  }
+
+  @Test
+  void allowedOrigins_areTrimmed() {
+    assertThat(new WsOriginProps(List.of(" http://localhost:5173 ")).allowedOrigins())
+        .containsExactly("http://localhost:5173");
   }
 }

@@ -89,7 +89,7 @@ public abstract class AbstractWsIT {
 
   // --- WS client ---
 
-  /** Connects the browser way (ADR-0011): fetch a one-time ticket, then {@code /ws?ticket=}. */
+  /** Ticket first, then {@code /ws?ticket=} (ADR-0011). */
   protected Client connect(Account account) throws Exception {
     return connectWithTicket(issueTicket(account));
   }
@@ -118,7 +118,6 @@ public abstract class AbstractWsIT {
     return new Client(session, inbox, closed);
   }
 
-  /** {@code POST /api/v1/ws/ticket} with the account's bearer; returns the ticket. */
   protected String issueTicket(Account account) throws Exception {
     MvcResult issued =
         mvc.perform(
@@ -129,10 +128,7 @@ public abstract class AbstractWsIT {
     return JsonPath.read(issued.getResponse().getContentAsString(), "$.data.ticket");
   }
 
-  /**
-   * Sends a raw upgrade request and returns the HTTP status (101 on success). The WS client hides
-   * the status of a rejected handshake, so negative tests use this instead.
-   */
+  /** Raw upgrade request → HTTP status; the WS client hides a rejected handshake's status. */
   protected int handshakeStatus(String pathAndQuery, Map<String, String> headers)
       throws IOException {
     try (Socket socket = new Socket("localhost", port)) {

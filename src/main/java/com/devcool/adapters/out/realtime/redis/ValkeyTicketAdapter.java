@@ -9,11 +9,9 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-/** {@code ws:ticket:{t} → userId} with a TTL; redeemed with {@code GETDEL} (ADR-0011 §1). */
+/** {@code ws:ticket:{t} → userId} with a TTL, redeemed with {@code GETDEL} (ADR-0011). */
 @Component
-@SuppressFBWarnings(
-    value = "EI_EXPOSE_REP2",
-    justification = "Spring injects the template; a shared bean, not owned state")
+@SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring-injected shared bean")
 public class ValkeyTicketAdapter implements TicketPort {
 
   static final String KEY_PREFIX = "ws:ticket:";
@@ -29,24 +27,22 @@ public class ValkeyTicketAdapter implements TicketPort {
     try {
       redis.opsForValue().set(KEY_PREFIX + ticket, String.valueOf(userId), ttl);
     } catch (DataAccessException e) {
-      throw unavailable(e);
+      throw new ServiceUnavailableException("Ticket store unavailable", e);
     }
   }
 
   @Override
   public Optional<Long> take(String ticket) {
+    String value;
     try {
-      return Optional.ofNullable(redis.opsForValue().getAndDelete(KEY_PREFIX + ticket))
-          .map(Long::valueOf);
+      value = redis.opsForValue().getAndDelete(KEY_PREFIX + ticket);
     } catch (DataAccessException e) {
-      throw unavailable(e);
+      throw new ServiceUnavailableException("Ticket store unavailable", e);
     }
-  }
-
-  // The message never carries the ticket: it would end up in logs.
-  private static ServiceUnavailableException unavailable(DataAccessException cause) {
-    ServiceUnavailableException e = new ServiceUnavailableException("Ticket store unavailable");
-    e.initCause(cause);
-    return e;
+    try {
+      return Optional.ofNullable(value).map(Long::valueOf);
+    } catch (NumberFormatException e) {
+      return Optional.empty(); // corrupt value: treat as unknown
+    }
   }
 }

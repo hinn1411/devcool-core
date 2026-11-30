@@ -16,10 +16,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.util.UriComponentsBuilder;
 
-/**
- * The gate for {@code /ws} (ADR-0011): redeems {@code ?ticket=} once and binds its issuer to the
- * session. No bearer-header path: browsers can't send one, and mobile clients don't exist yet.
- */
+/** The {@code /ws} gate (ADR-0011): redeems {@code ?ticket=} once and binds its issuer. */
 @Component
 @RequiredArgsConstructor
 public class AuthHandshakeInterceptor implements HandshakeInterceptor {
@@ -45,27 +42,29 @@ public class AuthHandshakeInterceptor implements HandshakeInterceptor {
             .getQueryParams()
             .getFirst(TICKET_PARAM);
     if (ticket == null || ticket.isBlank()) {
-      return reject(response, HttpStatus.UNAUTHORIZED, "missing ticket");
+      return unauthorized(response, "missing ticket");
     }
 
     Optional<Long> userId;
     try {
       userId = redeemTicket.redeem(ticket);
     } catch (ServiceUnavailableException e) {
-      return reject(response, HttpStatus.SERVICE_UNAVAILABLE, "ticket store unavailable");
+      log.error("WS handshake rejected (503): ticket store unavailable", e);
+      response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
+      return false;
     }
     if (userId.isEmpty()) {
-      return reject(response, HttpStatus.UNAUTHORIZED, "unknown, used or expired ticket");
+      return unauthorized(response, "unknown, used or expired ticket");
     }
 
     attributes.put(ATTR_USER_ID, userId.get());
     return true;
   }
 
-  // Returning false alone leaves the default 200: set the status first. Never log the ticket.
-  private static boolean reject(ServerHttpResponse response, HttpStatus status, String reason) {
-    log.warn("WS handshake rejected ({}): {}", status.value(), reason);
-    response.setStatusCode(status);
+  // Set the status: false alone leaves 200. DEBUG, not WARN: anonymous junk. Never log the ticket.
+  private static boolean unauthorized(ServerHttpResponse response, String reason) {
+    log.debug("WS handshake rejected (401): {}", reason);
+    response.setStatusCode(HttpStatus.UNAUTHORIZED);
     return false;
   }
 

@@ -4,22 +4,29 @@ import com.devcool.domain.auth.model.Ticket;
 import com.devcool.domain.auth.port.in.IssueTicketUseCase;
 import com.devcool.domain.auth.port.in.RedeemTicketUseCase;
 import com.devcool.domain.auth.port.out.TicketPort;
+import com.devcool.domain.user.model.enums.UserStatus;
+import com.devcool.domain.user.port.out.UserPort;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** One-time WebSocket tickets (ADR-0011): 32 random bytes, base64url, single use, 30 s. */
+/** One-time WS tickets (ADR-0011): 32 random bytes, base64url, single use. */
 @Service
 @RequiredArgsConstructor
+@SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring-injected port beans")
 public class TicketService implements IssueTicketUseCase, RedeemTicketUseCase {
 
   private static final int TICKET_BYTES = 32;
+  private static final Pattern TICKET_FORMAT = Pattern.compile("[A-Za-z0-9_-]{43}");
   private static final SecureRandom RANDOM = new SecureRandom();
   private static final Base64.Encoder BASE64URL = Base64.getUrlEncoder().withoutPadding();
 
   private final TicketPort ticketPort;
+  private final UserPort userPort;
 
   @Override
   public Ticket issue(Long userId) {
@@ -30,11 +37,16 @@ public class TicketService implements IssueTicketUseCase, RedeemTicketUseCase {
     return new Ticket(value, Ticket.TTL);
   }
 
+  /** Malformed tickets never reach the store; inactive users are rejected. */
   @Override
   public Optional<Long> redeem(String ticket) {
-    if (ticket == null || ticket.isBlank()) {
+    if (ticket == null || !TICKET_FORMAT.matcher(ticket).matches()) {
       return Optional.empty();
     }
-    return ticketPort.take(ticket);
+    return ticketPort.take(ticket).filter(this::isActive);
+  }
+
+  private boolean isActive(Long userId) {
+    return userPort.findById(userId).filter(u -> u.getStatus() == UserStatus.ACTIVE).isPresent();
   }
 }

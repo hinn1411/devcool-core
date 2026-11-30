@@ -2,7 +2,7 @@ package com.devcool.domain.auth.port.in;
 
 import java.util.Optional;
 
-/** Redeems a ticket once: the issuer's userId, or empty if missing, unknown, used or expired. */
+/** The issuer's userId once; empty if invalid, used, expired or the user is inactive. */
 public interface RedeemTicketUseCase {
   Optional<Long> redeem(String ticket);
 }
