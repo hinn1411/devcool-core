@@ -194,8 +194,13 @@ class BigintIdsIT {
 
   private Client connect(Account account) throws Exception {
     BlockingQueue<String> inbox = new LinkedBlockingQueue<>();
-    var headers = new WebSocketHttpHeaders();
-    headers.setBearerAuth(account.accessToken());
+    MvcResult issued =
+        mvc.perform(
+                post("/api/v1/ws/ticket")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + account.accessToken()))
+            .andExpect(status().isOk())
+            .andReturn();
+    String ticket = JsonPath.read(issued.getResponse().getContentAsString(), "$.data.ticket");
     WebSocketSession session =
         new StandardWebSocketClient()
             .execute(
@@ -205,8 +210,8 @@ class BigintIdsIT {
                     inbox.add(message.getPayload());
                   }
                 },
-                headers,
-                URI.create("ws://localhost:" + port + "/ws"))
+                new WebSocketHttpHeaders(),
+                URI.create("ws://localhost:" + port + "/ws?ticket=" + ticket))
             .get(TIMEOUT.toSeconds(), SECONDS);
     openSessions.add(session);
     return new Client(session, inbox);

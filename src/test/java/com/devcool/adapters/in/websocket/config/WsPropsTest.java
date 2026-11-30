@@ -1,9 +1,11 @@
 package com.devcool.adapters.in.websocket.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -44,5 +46,29 @@ class WsPropsTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new WsSendLimitsProps(OK, KB, duration))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void configuredAllowedOrigins_areAccepted() {
+    assertThatCode(() -> new WsOriginProps(List.of("http://localhost:5173")))
+        .doesNotThrowAnyException();
+  }
+
+  /** Never fall back to "any origin". */
+  @Test
+  void emptyAllowedOrigins_areRejected() {
+    assertThatThrownBy(() -> new WsOriginProps(null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("devcool.ws.allowed-origins");
+    List<String> none = List.of();
+    assertThatThrownBy(() -> new WsOriginProps(none))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("devcool.ws.allowed-origins");
+  }
+
+  @Test
+  void allowedOrigins_areTrimmed() {
+    assertThat(new WsOriginProps(List.of(" http://localhost:5173 ")).allowedOrigins())
+        .containsExactly("http://localhost:5173");
   }
 }
