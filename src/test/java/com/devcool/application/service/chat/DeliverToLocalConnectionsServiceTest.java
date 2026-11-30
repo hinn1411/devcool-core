@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -82,6 +83,18 @@ class DeliverToLocalConnectionsServiceTest {
 
     verify(memberPort, times(1)).findMemberUserIds(eq(CHANNEL), anySet());
     verify(memberPort).findMemberUserIds(CHANNEL, Set.of(SENDER, MEMBER, REMOVED));
+  }
+
+  @Test
+  void failingSend_doesNotStopDeliveryToTheOtherConnections() {
+    when(registry.getConnectionsByChannel(CHANNEL)).thenReturn(CONNECTIONS.keySet());
+    when(memberPort.findMemberUserIds(eq(CHANNEL), anySet())).thenReturn(Set.of(MEMBER));
+    doThrow(new IllegalStateException("socket gone")).when(emitter).send(any(), any());
+
+    assertThatCode(() -> service.deliver(EVENT, "c-sender")).doesNotThrowAnyException();
+
+    verify(emitter).send("c-member", EVENT);
+    verify(emitter).send("c-member-2", EVENT);
   }
 
   @Test

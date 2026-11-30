@@ -489,7 +489,7 @@ The registry bugs found while testing it (the `null` return, the `unsubscribe` N
 
 **B** (Redis/Valkey pub/sub, ADR-0006). **J** or **C** were the alternatives: J if you would rather not run Redis, C for two or three tasks and no new service.
 
-The key refactor is the same for all three: move the fan-out loop out of `SendMessageService` to the delivery side.
+The key refactor is the same for all three: move the fan-out loop out of `SendMessageService` to the delivery side. **Done in P4-T07** (brief: `docs/journal/briefs/P4-T07.md`).
 
 ```
  Task 1                                     Task 2  (same code)
@@ -505,7 +505,7 @@ The key refactor is the same for all three: move the fan-out loop out of `SendMe
  every task also runs a listener, and skips originConnectionId when delivering
 ```
 
-- The port changes from today's `LocalEmitterPort.send(connectionId, MessageEvent)` to `broadcastToChannel(channelId, event, originConnectionId)`. The loop over connections (`SendMessageService:42-50`) moves into a local-delivery use case that the backplane listener calls on every node.
+- **Done (P4-T07):** `ChannelEventPublisher` calls `RealtimeBackplanePort.publish(event, originConnectionId)`. The loop over connections moved into `DeliverToLocalConnectionsService`, which re-checks membership with one query and writes through `LocalEmitterPort`. Until P4-T08, `InProcessBackplaneAdapter` calls it directly.
 - The payload carries `originConnectionId` (so the sender's own connection is still skipped) and the `messageId`/`seq` that `MessageEvent` already has (so clients can dedupe and order).
 - `unsubscribeUser` (remove/leave) must reach every node too: ADR-0006's cross-node `chat:user:{id}` "removed" event (P4-T08).
 - At-most-once is acceptable **because** of §4: the database is the source of truth, and a client that reconnects catches up over the cursor endpoint.

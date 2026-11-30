@@ -7,7 +7,11 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** Single-node backplane: delivers on this node only. Replaced by Valkey pub/sub in P4-T08. */
+/**
+ * Single-node backplane: delivers on this node only. P4-T08 replaces it with Valkey pub/sub: a
+ * publish-only adapter here, and the subscriber that calls the use case in {@code adapters/in}.
+ * Only one {@code RealtimeBackplanePort} bean may exist.
+ */
 @Component
 @RequiredArgsConstructor
 @SuppressFBWarnings(

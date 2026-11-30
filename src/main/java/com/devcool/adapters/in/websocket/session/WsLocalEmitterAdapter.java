@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
 
-/** Outbound side of the WS adapter; shares {@link SessionRegistry}. Replaced in P4 (ADR-0006). */
+/** Writes to this node's sockets; shares {@link SessionRegistry}. Called by local delivery. */
 @Component
 @RequiredArgsConstructor
 @SuppressFBWarnings(
