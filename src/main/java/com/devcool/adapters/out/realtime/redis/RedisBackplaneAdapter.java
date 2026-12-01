@@ -7,6 +7,7 @@ import com.devcool.domain.chat.port.in.DeliverToLocalConnectionsUseCase;
 import com.devcool.domain.chat.port.out.RealtimeBackplanePort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.connection.Message;
@@ -15,11 +16,7 @@ import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
-/**
- * Valkey pub/sub backplane, one topic per channel (ADR-0006). Both directions of the transport live
- * here: publishing, the reference-counted per-channel subscription, and the listener that hands
- * each message to a lane and then to {@link DeliverToLocalConnectionsUseCase}.
- */
+/** Valkey pub/sub backplane, one topic per channel (ADR-0006): publish, subscribe, listen. */
 @SuppressFBWarnings(
     value = "EI_EXPOSE_REP2",
     justification = "Spring injects shared singleton beans; they are not owned state")
@@ -36,6 +33,9 @@ public class RedisBackplaneAdapter implements RealtimeBackplanePort, MessageList
   private final DeliverToLocalConnectionsUseCase deliverToLocalConnections;
   private final String nodeId;
 
+  /** Local connections per channel. compute keeps count change + (UN)SUBSCRIBE atomic. */
+  private final ConcurrentHashMap<Long, Integer> refCounts = new ConcurrentHashMap<>();
+
   public RedisBackplaneAdapter(
       RedisMessageListenerContainer container,
       ReactiveStringRedisTemplate redis,
@@ -51,10 +51,7 @@ public class RedisBackplaneAdapter implements RealtimeBackplanePort, MessageList
     this.nodeId = nodeId;
   }
 
-  /**
-   * Local delivery goes on the channel's lane (same order as remote events, and off the sender's
-   * afterCommit thread); the PUBLISH is fire-and-forget, so a Valkey outage never blocks a send.
-   */
+  /** Local delivery on the channel's lane, then a fire-and-forget PUBLISH. */
   @Override
   public void publish(RealtimeEvent event, String originConnectionId) {
     Long channelId = event.channelId();
@@ -70,27 +67,35 @@ public class RedisBackplaneAdapter implements RealtimeBackplanePort, MessageList
     }
   }
 
-  /*
-   * TODO(human), P4-T08 core (mode B). Reference-count local connections per channel:
-   * - 0 → 1: listen(channelId); n → n+1: nothing.
-   * - 1 → 0: stopListening(channelId); never below 0 (an unsubscribe without a subscribe is a
-   *   no-op).
-   * - Change the count and call Valkey in ONE atomic step per channel (ConcurrentHashMap.compute),
-   *   or a racing join/leave can end with the node unsubscribed while a tab still listens.
-   * - A failed listen() keeps the count: the container holds the topic and re-subscribes it.
-   * Tests: RedisBackplaneAdapterTest$ReferenceCounting and $Concurrency, RedisBackplaneIT.
-   */
+  /** 0 → 1 subscribes the topic. */
   @Override
   public void subscribe(Long channelId) {
-    throw new UnsupportedOperationException("TODO(human): P4-T08 ref-counted subscribe");
+    refCounts.compute(
+        channelId,
+        (id, count) -> {
+          if (count == null) {
+            listen(id);
+            return 1;
+          }
+          return count + 1;
+        });
   }
 
+  /** 1 → 0 unsubscribes the topic; absent is a no-op. */
   @Override
   public void unsubscribe(Long channelId) {
-    throw new UnsupportedOperationException("TODO(human): P4-T08 ref-counted unsubscribe");
+    refCounts.computeIfPresent(
+        channelId,
+        (id, count) -> {
+          if (count > 1) {
+            return count - 1;
+          }
+          stopListening(id);
+          return null;
+        });
   }
 
-  /** Runs on a Lettuce I/O thread: only picks the lane, never decodes or delivers here. */
+  /** Lettuce I/O thread: pick the lane only. */
   @Override
   public void onMessage(Message message, byte[] pattern) {
     String topic = new String(message.getChannel(), UTF_8);
@@ -103,7 +108,7 @@ public class RedisBackplaneAdapter implements RealtimeBackplanePort, MessageList
     lanes.submit(channelId, () -> deliverRemote(channelId, new String(body, UTF_8)));
   }
 
-  /** On the lane: drop our own echo; a remote origin connection is no local connection. */
+  /** Drops our own echo; remote connection ids mean nothing here, so none is skipped. */
   private void deliverRemote(Long channelId, String body) {
     codec
         .decode(body)
@@ -112,12 +117,12 @@ public class RedisBackplaneAdapter implements RealtimeBackplanePort, MessageList
         .ifPresent(envelope -> deliverToLocalConnections.deliver(envelope.event(), null));
   }
 
-  /** SUBSCRIBE; may block up to the container's registration wait (2 s) when Valkey is down. */
+  // Known limit: runs inside compute and can block ≤2 s while Valkey is down (drill 5).
   private void listen(Long channelId) {
     try {
       container.addMessageListener(this, new ChannelTopic(topic(channelId)));
     } catch (RuntimeException ex) {
-      // The container keeps the topic and subscribes it again once Valkey is back.
+      // The container keeps the topic and re-subscribes on recovery.
       log.warn(
           "Backplane subscribe to channel {} failed; will retry: {}", channelId, ex.toString());
     }
