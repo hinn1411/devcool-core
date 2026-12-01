@@ -175,4 +175,46 @@ class InMemoryConnectionRegistryAdapterTest {
       assertThatCode(() -> registry.unsubscribeUser(9L, 42L)).doesNotThrowAnyException();
     }
   }
+
+  /** P4-T08: the backplane's reference count is only exact if mutations report real changes. */
+  @Nested
+  class ReportsWhatChanged {
+    @Test
+    void subscribe_isTrueOnlyWhenTheConnectionWasAdded() {
+      assertThat(registry.subscribe("c1", 1L)).isTrue();
+      assertThat(registry.subscribe("c1", 1L)).isFalse();
+      assertThat(registry.subscribe("ghost", 1L)).isFalse();
+    }
+
+    @Test
+    void unsubscribe_isTrueOnlyWhenTheConnectionWasInTheChannel() {
+      registry.subscribe("c1", 1L);
+
+      assertThat(registry.unsubscribe("c1", 1L)).isTrue();
+      assertThat(registry.unsubscribe("c1", 1L)).isFalse();
+      assertThat(registry.unsubscribe("c1", 2L)).isFalse();
+    }
+
+    @Test
+    void removeConnection_returnsTheChannelsItLeft() {
+      registry.subscribe("c1", 1L);
+      registry.subscribe("c1", 2L);
+      registry.subscribe("c2", 3L);
+
+      assertThat(registry.removeConnection("c1")).containsExactlyInAnyOrder(1L, 2L);
+      assertThat(registry.removeConnection("c1")).isEmpty();
+    }
+
+    @Test
+    void unsubscribeUser_returnsHowManyConnectionsLeft() {
+      registry.registerConnection("other", 200L);
+      registry.subscribe("c1", 1L);
+      registry.subscribe("c2", 1L);
+      registry.subscribe("other", 1L);
+
+      assertThat(registry.unsubscribeUser(100L, 1L)).isEqualTo(2);
+      assertThat(registry.unsubscribeUser(100L, 1L)).isZero();
+      assertThat(registry.getConnectionsByChannel(1L)).containsExactly("other");
+    }
+  }
 }

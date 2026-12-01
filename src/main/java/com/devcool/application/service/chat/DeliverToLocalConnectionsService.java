@@ -28,11 +28,9 @@ public class DeliverToLocalConnectionsService implements DeliverToLocalConnectio
   private final ConnectionRegistryPort connectionRegistryPort;
   private final MemberPort memberPort;
   private final LocalEmitterPort localEmitterPort;
+  private final LocalChannelSubscriptions localChannelSubscriptions;
 
-  /**
-   * On the sending node this runs in {@code afterCommit}, so the sender's DB connection is still
-   * held while it writes to every socket. Keep it read-only; P4-T08 moves it to the listener.
-   */
+  /** Runs on the channel's backplane lane, on the sending node and on every listener. */
   @Override
   public void deliver(RealtimeEvent event, String originConnectionId) {
     Long channelId = event.channelId();
@@ -49,9 +47,8 @@ public class DeliverToLocalConnectionsService implements DeliverToLocalConnectio
             if (members.contains(userId)) {
               send(connectionId, event);
             } else if (unsubscribed.add(userId)) {
-              // Removed while a SUBSCRIBE was in flight (MemberManagementService): heal the
-              // registry.
-              connectionRegistryPort.unsubscribeUser(userId, channelId);
+              // Removed while a SUBSCRIBE was in flight: heal.
+              localChannelSubscriptions.unsubscribeUser(userId, channelId);
             }
           });
     } catch (RuntimeException ex) {

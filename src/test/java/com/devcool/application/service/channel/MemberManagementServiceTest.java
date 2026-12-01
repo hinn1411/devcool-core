@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.devcool.application.service.chat.LocalChannelSubscriptions;
 import com.devcool.domain.channel.exception.InvalidChannelConfigException;
 import com.devcool.domain.channel.model.ChannelAccessInfo;
 import com.devcool.domain.channel.model.enums.ChannelType;
@@ -16,7 +17,6 @@ import com.devcool.domain.channel.port.in.command.LeaveChannelCommand;
 import com.devcool.domain.channel.port.in.command.RemoveMemberCommand;
 import com.devcool.domain.channel.port.in.command.TransferLeaderCommand;
 import com.devcool.domain.channel.port.out.ChannelPort;
-import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
 import com.devcool.domain.common.ForbiddenException;
 import com.devcool.domain.member.exception.MemberNotFoundException;
 import com.devcool.domain.member.model.enums.MemberType;
@@ -42,14 +42,14 @@ class MemberManagementServiceTest {
 
   @Mock private ChannelPort channelPort;
   @Mock private MemberPort memberPort;
-  @Mock private ConnectionRegistryPort connectionRegistryPort;
+  @Mock private LocalChannelSubscriptions localChannelSubscriptions;
 
   private MemberManagementService newService() {
     return new MemberManagementService(
         channelPort,
         memberPort,
         new ChannelAuthorizer(channelPort, memberPort),
-        connectionRegistryPort);
+        localChannelSubscriptions);
   }
 
   private void channelIs(ChannelType type, Long leaderId) {
@@ -65,7 +65,7 @@ class MemberManagementServiceTest {
     verify(memberPort, never()).removeMember(anyLong(), anyLong());
     verify(memberPort, never()).updateRole(anyLong(), anyLong(), any());
     verify(channelPort, never()).increaseTotalMembers(anyLong(), anyInt());
-    verify(connectionRegistryPort, never()).unsubscribeUser(anyLong(), anyLong());
+    verify(localChannelSubscriptions, never()).unsubscribeUser(anyLong(), anyLong());
   }
 
   /** Runs the action inside a fake transaction; returns before commit, then commits. */
@@ -82,7 +82,7 @@ class MemberManagementServiceTest {
   }
 
   private void assertNobodyUnsubscribedYet() {
-    verify(connectionRegistryPort, never()).unsubscribeUser(anyLong(), anyLong());
+    verify(localChannelSubscriptions, never()).unsubscribeUser(anyLong(), anyLong());
   }
 
   @Nested
@@ -115,7 +115,7 @@ class MemberManagementServiceTest {
 
       remove(TARGET_ID);
 
-      verify(connectionRegistryPort).unsubscribeUser(TARGET_ID, CHANNEL_ID);
+      verify(localChannelSubscriptions).unsubscribeUser(TARGET_ID, CHANNEL_ID);
     }
 
     /** Before commit, a concurrent SUBSCRIBE still sees the row and would re-add the target. */
@@ -129,7 +129,7 @@ class MemberManagementServiceTest {
       inTransaction(
           () -> remove(TARGET_ID), MemberManagementServiceTest.this::assertNobodyUnsubscribedYet);
 
-      verify(connectionRegistryPort).unsubscribeUser(TARGET_ID, CHANNEL_ID);
+      verify(localChannelSubscriptions).unsubscribeUser(TARGET_ID, CHANNEL_ID);
     }
 
     @Test
@@ -208,7 +208,7 @@ class MemberManagementServiceTest {
 
       leave();
 
-      verify(connectionRegistryPort).unsubscribeUser(CALLER_ID, CHANNEL_ID);
+      verify(localChannelSubscriptions).unsubscribeUser(CALLER_ID, CHANNEL_ID);
     }
 
     @Test
@@ -219,7 +219,7 @@ class MemberManagementServiceTest {
 
       inTransaction(this::leave, MemberManagementServiceTest.this::assertNobodyUnsubscribedYet);
 
-      verify(connectionRegistryPort).unsubscribeUser(CALLER_ID, CHANNEL_ID);
+      verify(localChannelSubscriptions).unsubscribeUser(CALLER_ID, CHANNEL_ID);
     }
 
     @Test

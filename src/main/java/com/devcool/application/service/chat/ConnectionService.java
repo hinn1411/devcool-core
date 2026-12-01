@@ -22,6 +22,7 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
 
   private final ChannelAuthorizer channelAuthorizer;
   private final ConnectionRegistryPort connectionRegistryPort;
+  private final LocalChannelSubscriptions localChannelSubscriptions;
 
   @Override
   public void connect(ConnectCommand command) {
@@ -30,7 +31,7 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
 
   @Override
   public void disconnect(DisconnectCommand command) {
-    connectionRegistryPort.removeConnection(command.connectionId());
+    localChannelSubscriptions.removeConnection(command.connectionId());
   }
 
   @Override
@@ -38,11 +39,11 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
   public void subscribe(SubscribeCommand command) {
     // Validate channel status later
     channelAuthorizer.requireMember(command.channelId(), command.userId());
-    connectionRegistryPort.subscribe(command.connectionId(), command.channelId());
+    localChannelSubscriptions.subscribe(command.connectionId(), command.channelId());
   }
 
   @Override
   public void unsubscribe(UnsubscribeCommand command) {
-    connectionRegistryPort.unsubscribe(command.connectionId(), command.channelId());
+    localChannelSubscriptions.unsubscribe(command.connectionId(), command.channelId());
   }
 }
