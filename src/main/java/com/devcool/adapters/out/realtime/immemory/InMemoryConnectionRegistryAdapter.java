@@ -1,6 +1,7 @@
 package com.devcool.adapters.out.realtime.immemory;
 
 import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -23,10 +24,14 @@ public class InMemoryConnectionRegistryAdapter implements ConnectionRegistryPort
       return Set.of();
     }
     connectionToUser.remove(connectionId);
-    for (Set<String> connections : channelToConnections.values()) {
-      connections.remove(connectionId);
-    }
-    return Set.of(); // Red stub (P4-T08)
+    Set<Long> left = new HashSet<>();
+    channelToConnections.forEach(
+        (channelId, connections) -> {
+          if (connections.remove(connectionId)) {
+            left.add(channelId);
+          }
+        });
+    return left;
   }
 
   @Override
@@ -41,30 +46,37 @@ public class InMemoryConnectionRegistryAdapter implements ConnectionRegistryPort
     }
     Set<String> connections =
         channelToConnections.computeIfAbsent(channelId, k -> ConcurrentHashMap.newKeySet());
-    connections.add(connectionId);
-    // Raced with removeConnection (it clears connectionToUser first): undo.
-    if (!connectionToUser.containsKey(connectionId)) {
-      connections.remove(connectionId);
+    boolean added = connections.add(connectionId);
+    // Raced with removeConnection (it clears connectionToUser first): undo our add. If the undo
+    // finds nothing, removeConnection already removed it and reports that channel, so the add
+    // still counts.
+    if (added && !connectionToUser.containsKey(connectionId) && connections.remove(connectionId)) {
+      return false;
     }
-    return false; // Red stub (P4-T08)
+    return added;
   }
 
   @Override
   public boolean unsubscribe(String connectionId, Long channelId) {
     Set<String> connections = channelToConnections.get(channelId);
-    if (connections != null) {
-      connections.remove(connectionId);
-    }
-    return false; // Red stub (P4-T08)
+    return connections != null && connections.remove(connectionId);
   }
 
   @Override
   public int unsubscribeUser(Long userId, Long channelId) {
     Set<String> connections = channelToConnections.get(channelId);
-    if (connections != null) {
-      connections.removeIf(connection -> Objects.equals(userId, connectionToUser.get(connection)));
+    if (connections == null) {
+      return 0;
     }
-    return 0; // Red stub (P4-T08)
+    int removed = 0;
+    for (String connection : connections) {
+      // remove() is the arbiter: a concurrent removeConnection counts it instead.
+      if (Objects.equals(userId, connectionToUser.get(connection))
+          && connections.remove(connection)) {
+        removed++;
+      }
+    }
+    return removed;
   }
 
   @Override

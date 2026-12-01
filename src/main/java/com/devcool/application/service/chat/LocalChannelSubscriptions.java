@@ -21,20 +21,29 @@ public class LocalChannelSubscriptions {
   private final RealtimeBackplanePort realtimeBackplanePort;
 
   public void subscribe(String connectionId, Long channelId) {
-    throw new UnsupportedOperationException("P4-T08 Red");
+    if (connectionRegistryPort.subscribe(connectionId, channelId)) {
+      realtimeBackplanePort.subscribe(channelId);
+    }
   }
 
   public void unsubscribe(String connectionId, Long channelId) {
-    throw new UnsupportedOperationException("P4-T08 Red");
+    if (connectionRegistryPort.unsubscribe(connectionId, channelId)) {
+      realtimeBackplanePort.unsubscribe(channelId);
+    }
   }
 
   /** The connection closed: it leaves every channel it was in. */
   public void removeConnection(String connectionId) {
-    throw new UnsupportedOperationException("P4-T08 Red");
+    connectionRegistryPort
+        .removeConnection(connectionId)
+        .forEach(realtimeBackplanePort::unsubscribe);
   }
 
   /** The user was removed or left: every one of their connections leaves the channel. */
   public void unsubscribeUser(Long userId, Long channelId) {
-    throw new UnsupportedOperationException("P4-T08 Red");
+    int removed = connectionRegistryPort.unsubscribeUser(userId, channelId);
+    for (int i = 0; i < removed; i++) {
+      realtimeBackplanePort.unsubscribe(channelId);
+    }
   }
 }

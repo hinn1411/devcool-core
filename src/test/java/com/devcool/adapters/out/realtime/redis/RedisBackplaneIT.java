@@ -14,11 +14,13 @@ import com.devcool.domain.chat.model.RealtimeEvent;
 import com.devcool.domain.chat.port.in.DeliverToLocalConnectionsUseCase;
 import com.devcool.support.AbstractIntegrationTest;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.lettuce.core.cluster.api.async.RedisClusterAsyncCommands;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,13 +81,23 @@ class RedisBackplaneIT extends AbstractIntegrationTest {
         deliver);
   }
 
+  /** PUBSUB NUMSUB through Lettuce's typed API (the raw execute() can't map the array reply). */
+  @SuppressWarnings("unchecked")
   private long subscribers() {
-    List<?> reply =
-        redis.execute(
-            (RedisCallback<List<?>>)
-                c ->
-                    (List<?>) c.execute("PUBSUB", "NUMSUB".getBytes(UTF_8), topic.getBytes(UTF_8)));
-    return (Long) reply.get(1);
+    return redis.execute(
+        (RedisCallback<Long>)
+            c -> {
+              try {
+                return ((RedisClusterAsyncCommands<byte[], byte[]>) c.getNativeConnection())
+                    .pubsubNumsub(topic.getBytes(UTF_8))
+                    .get(5, TimeUnit.SECONDS)
+                    .values()
+                    .iterator()
+                    .next();
+              } catch (Exception e) {
+                throw new IllegalStateException(e);
+              }
+            });
   }
 
   @Test
