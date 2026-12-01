@@ -13,10 +13,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * JSON wire format {@code {"v":1,"originNodeId","originConnectionId","type","event"}}. During a
- * rolling deploy a node may receive a type it doesn't know: that event is dropped, not thrown.
- */
+/** Wire format {@code {v, originNodeId, originConnectionId, type, event}}; unknown input drops. */
 @SuppressFBWarnings(
     value = "EI_EXPOSE_REP2",
     justification = "Spring injects the shared ObjectMapper; not owned state")
@@ -25,7 +22,7 @@ public class BackplaneEnvelopeCodec {
   private static final Logger log = LoggerFactory.getLogger(BackplaneEnvelopeCodec.class);
   private static final int VERSION = 1;
 
-  /** Every permitted subtype by simple name: a new event type needs no change here. */
+  /** Permitted subtypes by simple name: new event types need no change here. */
   private static final Map<String, Class<? extends RealtimeEvent>> TYPES =
       Arrays.stream(RealtimeEvent.class.getPermittedSubclasses())
           .<Class<? extends RealtimeEvent>>map(c -> c.asSubclass(RealtimeEvent.class))
@@ -51,7 +48,7 @@ public class BackplaneEnvelopeCodec {
     }
   }
 
-  /** Empty for malformed JSON, an unknown version or an unknown event type. */
+  /** Empty (and logged) for anything this node can't deliver safely. */
   public Optional<BackplaneEnvelope> decode(String json) {
     try {
       JsonNode root = objectMapper.readTree(json);
@@ -64,15 +61,30 @@ public class BackplaneEnvelopeCodec {
         log.warn("Dropped a backplane message of unknown type {}", root.path("type"));
         return Optional.empty();
       }
+      JsonNode eventNode = root.get("event");
+      RealtimeEvent event =
+          eventNode != null && eventNode.isObject()
+              ? objectMapper.treeToValue(eventNode, type)
+              : null;
+      if (event == null || event.channelId() == null) {
+        log.warn("Dropped a backplane {} without an event or channelId", type.getSimpleName());
+        return Optional.empty();
+      }
       return Optional.of(
           new BackplaneEnvelope(
-              textOrNull(root, "originNodeId"),
-              textOrNull(root, "originConnectionId"),
-              objectMapper.treeToValue(root.get("event"), type)));
+              textOrNull(root, "originNodeId"), textOrNull(root, "originConnectionId"), event));
     } catch (JsonProcessingException | IllegalArgumentException e) {
-      log.warn("Dropped a malformed backplane message: {}", e.toString());
+      // Jackson messages can quote field values (message content): class + a short prefix only.
+      log.warn("Dropped a malformed backplane message: {}", describe(e));
       return Optional.empty();
     }
+  }
+
+  private static String describe(Exception e) {
+    String message =
+        e instanceof JsonProcessingException jpe ? jpe.getOriginalMessage() : e.getMessage();
+    String head = message == null ? "" : message.substring(0, Math.min(message.length(), 100));
+    return e.getClass().getSimpleName() + ": " + head;
   }
 
   private static String textOrNull(JsonNode root, String field) {

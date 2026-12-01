@@ -10,6 +10,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,13 +20,13 @@ import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
-/** Valkey pub/sub backplane wiring (P4-T08, ADR-0006). The only RealtimeBackplanePort bean. */
+/** Valkey backplane wiring (ADR-0006): the only RealtimeBackplanePort bean. */
 @Configuration
 public class RealtimeBackplaneConfig {
 
   private static final Logger log = LoggerFactory.getLogger(RealtimeBackplaneConfig.class);
 
-  /** Unique per JVM: Tomcat connection ids are a per-JVM counter, so they need a node id. */
+  /** Per JVM: Tomcat connection ids are only unique per node. */
   @Bean
   String backplaneNodeId() {
     String nodeId = UUID.randomUUID().toString();
@@ -33,17 +34,14 @@ public class RealtimeBackplaneConfig {
     return nodeId;
   }
 
-  /**
-   * Runs the container's subscription recovery. Without a scheduler the container sleeps the
-   * recovery interval on whichever thread hit the failure (a WebSocket thread, say).
-   */
+  /** Subscription recovery; without it the container sleeps on the caller's thread. */
   @Bean(destroyMethod = "shutdownNow")
   ScheduledExecutorService backplaneRecoveryScheduler() {
     return Executors.newSingleThreadScheduledExecutor(
         Thread.ofVirtual().name("backplane-recovery").factory());
   }
 
-  /** Dispatch stays on the Lettuce thread (sync); the adapter hands off to its lanes at once. */
+  /** Sync dispatch on the Lettuce thread: the adapter hands off to a lane at once. */
   @Bean
   RedisMessageListenerContainer backplaneListenerContainer(
       RedisConnectionFactory connectionFactory,
@@ -62,7 +60,7 @@ public class RealtimeBackplaneConfig {
     return new StripedLanes(lanes, capacity);
   }
 
-  /** Lazy delivery: its self-heal unsubscribes through this backplane (a bean cycle otherwise). */
+  /** Lazy delivery breaks the cycle delivery → subscriptions → backplane → delivery. */
   @Bean
   RedisBackplaneAdapter redisBackplaneAdapter(
       RedisMessageListenerContainer backplaneListenerContainer,
@@ -70,7 +68,7 @@ public class RealtimeBackplaneConfig {
       ObjectMapper objectMapper,
       StripedLanes backplaneLanes,
       @Lazy DeliverToLocalConnectionsUseCase deliverToLocalConnections,
-      String backplaneNodeId) {
+      @Qualifier("backplaneNodeId") String backplaneNodeId) {
     return new RedisBackplaneAdapter(
         backplaneListenerContainer,
         reactiveStringRedisTemplate,

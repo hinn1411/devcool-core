@@ -15,6 +15,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** P4-T08 criterion 7: every event survives the wire; unknown input is dropped, not thrown. */
 class BackplaneEnvelopeCodecTest {
@@ -69,6 +70,17 @@ class BackplaneEnvelopeCodecTest {
                 new BackplaneEnvelope("node-a", "c-1", new MessageDeletedEvent(42L, 1L, 1L, AT)))
             .replace("\"v\":1", "\"v\":2");
 
+    assertThat(codec.decode(json)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"v\":1,\"originNodeId\":\"node-b\",\"type\":\"MessageDeletedEvent\"}",
+        "{\"v\":1,\"originNodeId\":\"node-b\",\"type\":\"MessageDeletedEvent\",\"event\":null}",
+        "{\"v\":1,\"originNodeId\":\"node-b\",\"type\":\"MessageDeletedEvent\",\"event\":{}}"
+      })
+  void decode_missingEventOrChannelId_isEmpty(String json) {
     assertThat(codec.decode(json)).isEmpty();
   }
 

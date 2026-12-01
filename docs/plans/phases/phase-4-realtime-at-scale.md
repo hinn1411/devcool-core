@@ -56,7 +56,7 @@ This is the heart of any chat system design interview: *"How do two users connec
 - [x] **P4-T06** `POST /api/v1/ws/ticket` + handshake redeem (`GETDEL`). Reject with 401 on missing or invalid tickets. Origin allowlist from config. Remove the header-based path (or keep it for non-browser clients)
 ### Stage 2: backplane
 - [x] **P4-T07** Refactor: move fan-out out of `ChannelEventPublisher` into `DeliverToLocalConnectionsUseCase`; the publisher calls the new `RealtimeBackplanePort` (`RealtimeEmitterPort` → `LocalEmitterPort`, the per-socket writer). Delivery re-checks membership (one batched query per channel), so the registry is no longer the only push-side authz; every path that ends membership (remove, leave, channel delete, user deactivation) still calls `unsubscribeUser`
-- [ ] **P4-T08** `RedisBackplaneAdapter`: per-channel topics with ref-counted subscribe/unsubscribe, `originNodeId`/`originConnectionId`, listener hands off to a bounded executor
+- [x] **P4-T08** `RedisBackplaneAdapter`: per-channel topics with ref-counted subscribe/unsubscribe, `originNodeId`/`originConnectionId`, listener hands off to a bounded executor
 - [ ] **P4-T09** `RESUME {channelId, lastSeq}` → up to 200 messages in seq order, else `RESYNC_REQUIRED`. Membership checked
 ### Presence and typing
 - [ ] **P4-T10** Presence: per-connection TTL keys + user set; online/offline transitions with a 10 s offline grace; persist `last_seen_at`. Push to channels with ≤ 50 members; `GET /api/v1/presence?userIds=` for pull

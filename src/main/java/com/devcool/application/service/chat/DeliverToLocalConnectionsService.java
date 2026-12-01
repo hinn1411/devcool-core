@@ -30,10 +30,7 @@ public class DeliverToLocalConnectionsService implements DeliverToLocalConnectio
   private final LocalEmitterPort localEmitterPort;
   private final LocalChannelSubscriptions localChannelSubscriptions;
 
-  /**
-   * Runs on the channel's backplane lane (P4-T08), on the sending node and on every listener, so
-   * the sender's {@code afterCommit} thread and its DB connection never wait on socket writes.
-   */
+  /** Runs on the channel's backplane lane, on the sending node and on every listener. */
   @Override
   public void deliver(RealtimeEvent event, String originConnectionId) {
     Long channelId = event.channelId();
@@ -50,8 +47,7 @@ public class DeliverToLocalConnectionsService implements DeliverToLocalConnectio
             if (members.contains(userId)) {
               send(connectionId, event);
             } else if (unsubscribed.add(userId)) {
-              // Removed while a SUBSCRIBE was in flight (MemberManagementService): heal the
-              // registry.
+              // Removed while a SUBSCRIBE was in flight: heal.
               localChannelSubscriptions.unsubscribeUser(userId, channelId);
             }
           });

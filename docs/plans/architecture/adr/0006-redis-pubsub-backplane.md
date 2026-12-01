@@ -28,6 +28,7 @@ Hosted on **ElastiCache Serverless for Valkey** in AWS and `valkey/valkey` local
 - Payload carries `originNodeId` and `originConnectionId`, so a node ignores its own echo and skips the sender.
 - Lost pushes are recovered through `RESUME` (ADR-0012). The client must implement it.
 - Subscribe/unsubscribe must be atomic per channel on a node (see the race in `learning/10` §7 caveat). Use `compute` on the local map and reference-count subscriptions.
+- Known limit (P4-T08): the SUBSCRIBE/UNSUBSCRIBE runs inside that `compute`, so while Valkey is down it can block one channel's subscribe or leave for ≤2 s (Spring's registration wait). Measured in drill 5.
 - **Verified 2026-11-29** (P4-T05, `infra/scripts/valkey-probe.sh`, Serverless Valkey 8.1):
   - `SUBSCRIBE`/`PUBLISH` and `SSUBSCRIBE`/`SPUBLISH` both deliver, and so does `SUBSCRIBE` + `SPUBLISH`: classic pub/sub is sharded inside. Use plain `SUBSCRIBE` per channel.
   - `PSUBSCRIBE` is an unknown command: no pattern subscriptions.
