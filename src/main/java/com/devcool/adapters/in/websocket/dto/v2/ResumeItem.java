@@ -25,6 +25,18 @@ public record ResumeItem(
   }
 
   public static ResumeItem from(MessageItem item) {
-    throw new UnsupportedOperationException("P4-T09 Red");
+    if (item.getDeletedTime() != null) {
+      return new ResumeItem(
+          Kind.DELETED, item.getId(), item.getSeq(), null, null, null, null, item.getCreatedTime());
+    }
+    return new ResumeItem(
+        Kind.NEW,
+        item.getId(),
+        item.getSeq(),
+        item.getUserId(),
+        item.getContentType().name(),
+        item.getContent(),
+        item.getReplyTo() == null ? null : item.getReplyTo().id(),
+        item.getCreatedTime());
   }
 }

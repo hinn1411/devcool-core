@@ -128,6 +128,10 @@ public interface ChannelRepository extends JpaRepository<ChannelEntity, Long> {
       nativeQuery = true)
   Optional<ChannelAccessLockedRow> lockAccessRowById(@Param("id") Long id);
 
+  /** Plain read of last_seq, no row lock (RESUME). */
+  @Query("SELECT c.lastSeq FROM ChannelEntity c WHERE c.id = :channelId")
+  Optional<Long> findLastSeqById(@Param("channelId") Long channelId);
+
   /**
    * ADR-0012 bump; locks the channel row until commit. Not {@code @Modifying}: it returns a row.
    */

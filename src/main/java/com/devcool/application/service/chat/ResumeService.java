@@ -9,6 +9,7 @@ import com.devcool.domain.chat.port.out.MessagePort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** RESUME (design §10, P4-T09): authorize → compare seqs → replay ≤ 200 or resync. */
 @Service
@@ -24,7 +25,24 @@ public class ResumeService implements ResumeChannelQuery {
   private final MessagePort messagePort;
 
   @Override
+  @Transactional(readOnly = true)
   public ResumeResult resume(ResumeCommand command) {
-    throw new UnsupportedOperationException("P4-T09 Red");
+    channelAuthorizer.requireMember(command.channelId(), command.userId());
+    return replayOrResync(command.channelId(), command.lastSeq());
+  }
+
+  /**
+   * TODO(human), P4-T09 core (mode B). Decide replay vs resync for a member: - latestSeq =
+   * channelPort.findLastSeq(channelId); empty (channel deleted after the membership check) →
+   * ChannelNotFoundException. - lastSeq > latestSeq (client ahead: stale cache, DB restore) →
+   * Resync(latestSeq). - gap = latestSeq − lastSeq is exact: seq is gap-free and tombstones keep
+   * theirs (ADR-0012). gap > MAX_REPLAY → Resync(latestSeq), without reading any message. -
+   * Otherwise items = messagePort.findAfterSeq(channelId, lastSeq, MAX_REPLAY) (seq ASC, tombstones
+   * included) → Replay(upToSeq, latestSeq, items); upToSeq = the last item's seq, or lastSeq when
+   * items is empty. Don't filter tombstones: a skipped seq looks like a gap to the client, which
+   * would RESUME forever. Tests: ResumeServiceTest, WsProtocolV2IT#resume_*.
+   */
+  private ResumeResult replayOrResync(Long channelId, long lastSeq) {
+    throw new UnsupportedOperationException("TODO(human): P4-T09 replay or resync");
   }
 }

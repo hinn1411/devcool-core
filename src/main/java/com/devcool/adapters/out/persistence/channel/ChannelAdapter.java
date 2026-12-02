@@ -127,7 +127,7 @@ public class ChannelAdapter implements ChannelPort {
 
   @Override
   public Optional<Long> findLastSeq(Long channelId) {
-    throw new UnsupportedOperationException("P4-T09 Red");
+    return repo.findLastSeqById(channelId);
   }
 
   private static ReplyPreview toLastMessage(ChannelListRow row) {
