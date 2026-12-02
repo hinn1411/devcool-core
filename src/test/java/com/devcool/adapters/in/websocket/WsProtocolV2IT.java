@@ -97,6 +97,57 @@ class WsProtocolV2IT extends AbstractWsIT {
   }
 
   @Test
+  void resume_replaysMissedMessagesInSeqOrder_withTheDeletedOneAsATombstone() throws Exception {
+    Account sender = signUp("v2rs");
+    Account receiver = signUp("v2rr");
+    Long channelId = createLounge(sender, receiver);
+    Client sending = connect(sender);
+    JsonNode first = sendAck(sending, channelId, "one");
+    JsonNode second = sendAck(sending, channelId, "two");
+    JsonNode third = sendAck(sending, channelId, "three");
+    sendFrame(
+        sending,
+        v2("DELETE", channelId, "r-del", Map.of("messageId", second.path("messageId").asLong())));
+    assertThat(json.readTree(awaitFrame(sending)).path("type").asText()).isEqualTo("ACK");
+    Client resuming = connect(receiver);
+    long lastSeq = first.path("seq").asLong() - 1;
+
+    sendFrame(resuming, v2("RESUME", channelId, "r-res", Map.of("lastSeq", lastSeq)));
+
+    JsonNode ack = json.readTree(awaitFrame(resuming));
+    assertThat(ack.path("type").asText()).isEqualTo("ACK");
+    assertThat(ack.path("reqId").asText()).isEqualTo("r-res");
+    JsonNode items = ack.path("payload").path("items");
+    assertThat(items).hasSize(3);
+    assertThat(items.get(0).path("kind").asText()).isEqualTo("NEW");
+    assertThat(items.get(0).path("content").asText()).isEqualTo("one");
+    assertThat(items.get(1).path("kind").asText()).isEqualTo("DELETED");
+    assertThat(items.get(1).path("seq").asLong()).isEqualTo(second.path("seq").asLong());
+    assertThat(items.get(1).has("content")).isFalse();
+    assertThat(items.get(2).path("kind").asText()).isEqualTo("NEW");
+    assertThat(items.get(2).path("content").asText()).isEqualTo("three");
+    assertThat(ack.path("payload").path("upToSeq").asLong()).isEqualTo(third.path("seq").asLong());
+  }
+
+  @Test
+  void resumeByNonMember_nacksForbidden_andTheSocketStaysUsable() throws Exception {
+    Account owner = signUp("v2ro");
+    Account outsider = signUp("v2rx");
+    Long foreign = createLounge(owner, signUp("v2rm"));
+    Long own = createLounge(outsider, signUp("v2rn"));
+    Client client = connect(outsider);
+
+    sendFrame(client, v2("RESUME", foreign, "r-4", Map.of("lastSeq", 0)));
+
+    JsonNode nack = json.readTree(awaitFrame(client));
+    assertThat(nack.path("type").asText()).isEqualTo("NACK");
+    assertThat(nack.path("reqId").asText()).isEqualTo("r-4");
+    assertThat(nack.path("payload").path("code").asText()).isEqualTo("FORBIDDEN");
+    subscribe(client, own);
+    assertThat(client.session().isOpen()).isTrue();
+  }
+
+  @Test
   void unknownProtocolVersion_closesWith4400() throws Exception {
     Account account = signUp("v2v");
     Client client = connect(account);
@@ -107,5 +158,13 @@ class WsProtocolV2IT extends AbstractWsIT {
         .succeedsWithin(TIMEOUT)
         .extracting(CloseStatus::getCode)
         .isEqualTo(4400);
+  }
+
+  /** SENDs and returns the ACK payload ({messageId, seq, …}). */
+  private JsonNode sendAck(Client client, Long channelId, String content) throws Exception {
+    String reqId = send(client, channelId, content);
+    JsonNode ack = json.readTree(awaitFrame(client));
+    assertThat(ack.path("reqId").asText()).isEqualTo(reqId);
+    return ack.path("payload");
   }
 }
