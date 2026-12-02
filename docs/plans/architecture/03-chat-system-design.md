@@ -208,7 +208,7 @@ On `Open`:
 3. Send `RESUME {channelId, lastSeq}` for each.
 4. Flush the pending-send queue (same `clientMsgId`s, so it's safe).
 
-Server-side `RESUME` answers with one `ACK{upToSeq, items}`: at most 200 items in `seq` order, a deleted message as a `DELETED` item so the seq run stays continuous. A larger gap, a `lastSeq` ahead of the channel, or an ACK over 256 KB (the 512 KB send buffer) answers `ACK{resync: true, latestSeq}` instead, and the client refetches the latest page over REST and drops older cache (P4-T09). While a `RESUME` is in flight the client ignores gaps on that channel: live pushes can arrive before the ACK.
+Server-side `RESUME` answers one `ACK{upToSeq, items}` (≤ 200, seq order, deleted ones as `DELETED`). A larger gap, a `lastSeq` ahead, or an ACK > 256 KB → `ACK{resync, latestSeq}`: the client refetches the latest page over REST and drops older cache.
 
 Heartbeat: the client sends `PING` every 25 s and the server answers `PONG` and refreshes presence. The ALB idle timeout (default 60 s) is never reached on a live connection, and a dead one is detected within ~60 s by either side.
 

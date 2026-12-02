@@ -35,7 +35,7 @@ Answers come from your own work. These add to [03 §13](../architecture/03-chat-
 | 3 | How do you stop duplicates when clients retry? | P3-T03 | Unique key; same seq returned; no second bump |
 | 4 | Users on different servers: how do they get each other's messages? | ADR-0006 | Per-channel topics; at-most-once plus resume |
 | 5 | What happens to connected users during a deploy? | 01 §4.5, week-6 game day | Readiness, `RECONNECT` with jitter, 1012; measured reconnect spread |
-| 6 | How does a client know it missed something? | P4-T09 | Seq gap → `RESUME`; the 200 cap → `RESYNC_REQUIRED` |
+| 6 | How does a client know it missed something? | P4-T09 | Seq gap → `RESUME`; the 200 cap → `ACK{resync}` |
 | 7 | What breaks first at 100× load? | [01 §7](../architecture/01-system-architecture.md#7-scaling-path-beyond-this-roadmap) | Registry/fan-out before the DB; partitioning; gateway tier |
 | 8 | Why a modular monolith? | ADR-0001 | Split by runtime profile; ports make extraction mechanical |
 

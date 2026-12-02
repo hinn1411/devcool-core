@@ -34,6 +34,6 @@ public interface ChannelPort {
    */
   Optional<Long> getNextSequence(Long channelId);
 
-  /** Committed {@code last_seq}, no lock (RESUME reads it). Empty if no channel. */
+  /** Committed {@code last_seq}, no lock. Empty if no channel. */
   Optional<Long> findLastSeq(Long channelId);
 }

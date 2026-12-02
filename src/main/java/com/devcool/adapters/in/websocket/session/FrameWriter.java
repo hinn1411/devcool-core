@@ -37,7 +37,7 @@ public class FrameWriter {
     send(session, encode(frame));
   }
 
-  /** Serialized once, so a caller can check {@link TextMessage#getPayloadLength()} (bytes). */
+  /** Lets a caller check the byte size before sending. */
   public TextMessage encode(Object frame) throws IOException {
     return new TextMessage(objectMapper.writeValueAsString(frame));
   }

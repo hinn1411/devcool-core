@@ -32,7 +32,7 @@ Legacy v1 (no `v`, or `v: 1`) is accepted while `devcool.ws.protocol.legacy-v1-e
 | `REACT` | `{messageId, emoji, on: bool}` | `ACK`; `NACK CONFLICT` (emoji cap), `INVALID` (bad emoji) |
 | `TYPING` | — | none (fire-and-forget, rate-limited) |
 | `READ` | `{seq}` (uses `channelId`) | `ACK {seq}`: the marker after the call (clamped, never moves back) |
-| `RESUME` | `{lastSeq}` (≥ 0) | One `ACK {upToSeq, items}`: ≤ 200 items in seq order, each `{kind: NEW, messageId, seq, senderId, contentType, content, replyToId?, createdTime}` or `{kind: DELETED, messageId, seq, createdTime}`. Gap > 200, `lastSeq` ahead, or ACK > 256 KB → `ACK {resync: true, latestSeq}` (refetch over REST) |
+| `RESUME` | `{lastSeq}` (≥ 0) | `ACK {upToSeq, items}`: ≤ 200 in seq order, `kind: NEW` (`MESSAGE_NEW` fields) or `DELETED` (`messageId, seq, createdTime`). Gap > 200, `lastSeq` ahead or ACK > 256 KB → `ACK {resync: true, latestSeq}` |
 | `PING` | — | `PONG` with the same `reqId` (refreshes presence from P4-T10) |
 | `ASK` | `{question}` | `AI_CHUNK`… then `AI_DONE` or `AI_ERROR`, all with the same `reqId` |
 | `ASK_CANCEL` | `{askReqId}` | `ACK` |
@@ -61,4 +61,6 @@ Legacy v1 (no `v`, or `v: 1`) is accepted while `devcool.ws.protocol.legacy-v1-e
 - Events only on a real change; REST changes publish the same events. v1 sessions get only `MESSAGE_NEW`.
 - Message events always carry `messageId` and `seq`. Clients dedupe by `messageId` and detect gaps by `seq`.
 - A frame error never closes the socket.
+- Ignore seq gaps on a channel while its `RESUME` is in flight.
+- The 256 KB budget counts only the ACK; > 256 KB already queued can still close 4500 (no loop).
 - The sender's connection is skipped via `originConnectionId`.

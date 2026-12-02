@@ -128,7 +128,7 @@ public interface ChannelRepository extends JpaRepository<ChannelEntity, Long> {
       nativeQuery = true)
   Optional<ChannelAccessLockedRow> lockAccessRowById(@Param("id") Long id);
 
-  /** Plain read of last_seq, no row lock (RESUME). */
+  /** No row lock. */
   @Query("SELECT c.lastSeq FROM ChannelEntity c WHERE c.id = :channelId")
   Optional<Long> findLastSeqById(@Param("channelId") Long channelId);
 

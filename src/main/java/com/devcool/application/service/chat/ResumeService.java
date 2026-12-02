@@ -16,7 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** RESUME (design §10, P4-T09): authorize → compare seqs → replay ≤ 200 or resync. */
+/** Replay ≤ 200 missed messages, else resync (design §10). */
 @Service
 @RequiredArgsConstructor
 @SuppressFBWarnings(
@@ -36,16 +36,13 @@ public class ResumeService implements ResumeChannelQuery {
     return replayOrResync(command.channelId(), command.lastSeq());
   }
 
-  /**
-   * The gap is exact: seq is gap-free and a tombstone keeps its seq (ADR-0012), so tombstones stay
-   * in the replay; a skipped seq would look like a gap and the client would RESUME forever.
-   */
+  /** Seq is gap-free (ADR-0012); keep tombstones or the client sees a gap and resumes forever. */
   private ResumeResult replayOrResync(Long channelId, long lastSeq) {
     long latestSeq =
         channelPort
-            .findLastSeq(channelId) // empty: deleted after the membership check
+            .findLastSeq(channelId)
             .orElseThrow(() -> new ChannelNotFoundException(channelId));
-    boolean clientAhead = lastSeq > latestSeq; // stale cache or a DB restore
+    boolean clientAhead = lastSeq > latestSeq;
     if (clientAhead || latestSeq - lastSeq > MAX_REPLAY) {
       return new Resync(latestSeq);
     }

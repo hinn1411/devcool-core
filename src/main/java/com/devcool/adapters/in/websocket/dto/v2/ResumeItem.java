@@ -4,10 +4,7 @@ import com.devcool.domain.chat.model.MessageItem;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 
-/**
- * One replayed seq. {@code NEW} carries the {@link MessageNewPayload} fields; {@code DELETED} only
- * {@code messageId, seq, createdTime} (a tombstone keeps its seq, ADR-0012).
- */
+/** One replayed seq; {@code DELETED} (tombstone) has no sender or content. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ResumeItem(
     Kind kind,

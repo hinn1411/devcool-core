@@ -20,10 +20,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
-/**
- * v2 {@code RESUME}: one ACK with the replayed items, or {@code resync}. An ACK over {@link
- * #MAX_ACK_BYTES} becomes a resync, so one frame never outgrows the 512 KB send buffer (P4-T01).
- */
+/** v2 {@code RESUME}; an ACK over {@link #MAX_ACK_BYTES} becomes a resync (512 KB buffer). */
 @Component
 @RequiredArgsConstructor
 @SuppressFBWarnings(
@@ -59,7 +56,6 @@ public class ResumeHandler implements FrameHandler<ResumePayload> {
     writer.send(session, encodeWithinBudget(frame.reqId(), result));
   }
 
-  /** Over budget → resync: the client reloads over REST instead of tripping the buffer limit. */
   private TextMessage encodeWithinBudget(String reqId, ResumeResult result) throws IOException {
     return switch (result) {
       case Resync resync ->
