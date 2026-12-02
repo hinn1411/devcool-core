@@ -1,12 +1,17 @@
 package com.devcool.application.service.chat;
 
 import com.devcool.application.service.channel.ChannelAuthorizer;
+import com.devcool.domain.channel.exception.ChannelNotFoundException;
 import com.devcool.domain.channel.port.out.ChannelPort;
+import com.devcool.domain.chat.model.MessageItem;
 import com.devcool.domain.chat.model.ResumeResult;
+import com.devcool.domain.chat.model.ResumeResult.Replay;
+import com.devcool.domain.chat.model.ResumeResult.Resync;
 import com.devcool.domain.chat.port.in.ResumeChannelQuery;
 import com.devcool.domain.chat.port.in.command.ResumeCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,17 +37,20 @@ public class ResumeService implements ResumeChannelQuery {
   }
 
   /**
-   * TODO(human), P4-T09 core (mode B). Decide replay vs resync for a member: - latestSeq =
-   * channelPort.findLastSeq(channelId); empty (channel deleted after the membership check) →
-   * ChannelNotFoundException. - lastSeq > latestSeq (client ahead: stale cache, DB restore) →
-   * Resync(latestSeq). - gap = latestSeq − lastSeq is exact: seq is gap-free and tombstones keep
-   * theirs (ADR-0012). gap > MAX_REPLAY → Resync(latestSeq), without reading any message. -
-   * Otherwise items = messagePort.findAfterSeq(channelId, lastSeq, MAX_REPLAY) (seq ASC, tombstones
-   * included) → Replay(upToSeq, latestSeq, items); upToSeq = the last item's seq, or lastSeq when
-   * items is empty. Don't filter tombstones: a skipped seq looks like a gap to the client, which
-   * would RESUME forever. Tests: ResumeServiceTest, WsProtocolV2IT#resume_*.
+   * The gap is exact: seq is gap-free and a tombstone keeps its seq (ADR-0012), so tombstones stay
+   * in the replay; a skipped seq would look like a gap and the client would RESUME forever.
    */
   private ResumeResult replayOrResync(Long channelId, long lastSeq) {
-    throw new UnsupportedOperationException("TODO(human): P4-T09 replay or resync");
+    long latestSeq =
+        channelPort
+            .findLastSeq(channelId) // empty: deleted after the membership check
+            .orElseThrow(() -> new ChannelNotFoundException(channelId));
+    boolean clientAhead = lastSeq > latestSeq; // stale cache or a DB restore
+    if (clientAhead || latestSeq - lastSeq > MAX_REPLAY) {
+      return new Resync(latestSeq);
+    }
+    List<MessageItem> items = messagePort.findAfterSeq(channelId, lastSeq, MAX_REPLAY);
+    long upToSeq = items.isEmpty() ? lastSeq : items.getLast().getSeq();
+    return new Replay(upToSeq, latestSeq, items);
   }
 }
