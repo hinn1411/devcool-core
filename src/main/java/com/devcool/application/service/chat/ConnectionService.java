@@ -8,6 +8,7 @@ import com.devcool.domain.chat.port.in.command.DisconnectCommand;
 import com.devcool.domain.chat.port.in.command.SubscribeCommand;
 import com.devcool.domain.chat.port.in.command.UnsubscribeCommand;
 import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
+import com.devcool.domain.presence.port.in.PresenceUseCase;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,15 +24,22 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
   private final ChannelAuthorizer channelAuthorizer;
   private final ConnectionRegistryPort connectionRegistryPort;
   private final LocalChannelSubscriptions localChannelSubscriptions;
+  private final PresenceUseCase presence;
 
   @Override
   public void connect(ConnectCommand command) {
     connectionRegistryPort.registerConnection(command.connectionId(), command.userId());
+    presence.connected(command.userId(), command.connectionId());
   }
 
   @Override
   public void disconnect(DisconnectCommand command) {
+    // Read before the registry forgets it; null: already cleaned up (error, then close).
+    Long userId = connectionRegistryPort.getUserId(command.connectionId());
     localChannelSubscriptions.removeConnection(command.connectionId());
+    if (userId != null) {
+      presence.disconnected(userId, command.connectionId());
+    }
   }
 
   @Override

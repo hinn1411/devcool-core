@@ -3,6 +3,7 @@ package com.devcool.adapters.in.websocket.handler.v2;
 import com.devcool.adapters.in.websocket.dto.v2.ClientEnvelope;
 import com.devcool.adapters.in.websocket.dto.v2.EmptyPayload;
 import com.devcool.adapters.in.websocket.dto.v2.ServerEnvelope;
+import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
 import com.devcool.domain.presence.port.in.PresenceUseCase;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -35,6 +36,7 @@ public class PingHandler implements FrameHandler<EmptyPayload> {
   @Override
   public void handle(WebSocketSession session, ClientEnvelope frame, EmptyPayload payload)
       throws IOException {
+    presence.heartbeat(AuthHandshakeInterceptor.userIdOf(session), session.getId());
     writer.send(session, ServerEnvelope.pong(frame.reqId()));
   }
 }

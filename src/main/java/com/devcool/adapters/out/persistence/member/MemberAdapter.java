@@ -33,7 +33,7 @@ public class MemberAdapter implements MemberPort {
 
   @Override
   public List<Long> findSmallChannelIdsOfUser(Long userId, int maxMembers) {
-    throw new UnsupportedOperationException();
+    return repo.findChannelIdsByUserIdWithAtMostMembers(userId, maxMembers);
   }
 
   @Override

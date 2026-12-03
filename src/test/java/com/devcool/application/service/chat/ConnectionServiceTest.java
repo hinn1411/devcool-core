@@ -65,6 +65,8 @@ class ConnectionServiceTest {
   /** P4-T10: a second cleanup of the same socket (error, then close) is a no-op for presence. */
   @Test
   void disconnect_unknownConnection_skipsPresence() {
+    when(connectionRegistryPort.getUserId("conn-1")).thenReturn(null);
+
     service.disconnect(new DisconnectCommand("conn-1"));
 
     verify(localChannelSubscriptions).removeConnection("conn-1");

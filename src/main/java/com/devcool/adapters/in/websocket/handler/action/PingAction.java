@@ -2,6 +2,7 @@ package com.devcool.adapters.in.websocket.handler.action;
 
 import com.devcool.adapters.in.websocket.dto.ClientFrame;
 import com.devcool.adapters.in.websocket.dto.FrameType;
+import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
 import com.devcool.domain.presence.port.in.PresenceUseCase;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -27,6 +28,7 @@ public class PingAction implements FrameAction {
 
   @Override
   public void handle(WebSocketSession session, ClientFrame frame) throws IOException {
+    presence.heartbeat(AuthHandshakeInterceptor.userIdOf(session), session.getId());
     writer.ack(session, frame.clientMsgId(), "PONG");
   }
 }

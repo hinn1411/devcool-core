@@ -9,6 +9,7 @@ import java.time.Instant;
 public record PresencePayload(Long userId, String status, Instant lastSeen) {
 
   public static PresencePayload from(PresenceEvent event) {
-    throw new UnsupportedOperationException();
+    return new PresencePayload(
+        event.userId(), event.online() ? "online" : "offline", event.lastSeen());
   }
 }
