@@ -58,6 +58,11 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   }
 
   @Test
+  void removingAnUnknownConnectionIsNotATransition() {
+    assertThat(presence.removeConnection(userId, "never-touched")).isFalse();
+  }
+
+  @Test
   void concurrentRemovesReportEmptyExactlyOnce() throws Exception {
     for (int i = 0; i < THREADS; i++) {
       presence.touchConnection(userId, "c" + i, TTL);

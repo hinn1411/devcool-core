@@ -14,6 +14,6 @@ public interface PresencePort {
    */
   boolean touchConnection(Long userId, String connectionId, Duration ttl);
 
-  /** Removes the connection. True when the user has no live connection left. */
+  /** Removes the connection. True when this call removed it and the user has no live one left. */
   boolean removeConnection(Long userId, String connectionId);
 }

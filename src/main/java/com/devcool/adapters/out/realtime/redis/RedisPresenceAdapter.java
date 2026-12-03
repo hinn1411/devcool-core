@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component;
 @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring-injected shared bean")
 public class RedisPresenceAdapter implements PresencePort {
 
-  static final String DUE_KEY = "presence:due";
+  private static final String DUE_KEY = "presence:due";
 
   /** Garbage-collects a user's key if nothing touches or sweeps it any more. */
   private static final Duration RETENTION = Duration.ofHours(1);
@@ -73,7 +73,7 @@ public class RedisPresenceAdapter implements PresencePort {
     }
   }
 
-  static String connsKey(Long userId) {
+  private static String connsKey(Long userId) {
     return "presence:{" + userId + "}:conns";
   }
 }
