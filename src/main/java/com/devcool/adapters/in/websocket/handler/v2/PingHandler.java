@@ -36,7 +36,8 @@ public class PingHandler implements FrameHandler<EmptyPayload> {
   @Override
   public void handle(WebSocketSession session, ClientEnvelope frame, EmptyPayload payload)
       throws IOException {
-    presence.heartbeat(AuthHandshakeInterceptor.userIdOf(session), session.getId());
     writer.send(session, ServerEnvelope.pong(frame.reqId()));
+    // After the PONG: liveness must not wait on Valkey (P4-T10).
+    presence.heartbeat(AuthHandshakeInterceptor.userIdOf(session), session.getId());
   }
 }

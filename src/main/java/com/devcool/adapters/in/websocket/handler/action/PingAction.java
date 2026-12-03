@@ -28,7 +28,8 @@ public class PingAction implements FrameAction {
 
   @Override
   public void handle(WebSocketSession session, ClientFrame frame) throws IOException {
-    presence.heartbeat(AuthHandshakeInterceptor.userIdOf(session), session.getId());
     writer.ack(session, frame.clientMsgId(), "PONG");
+    // After the PONG: liveness must not wait on Valkey (P4-T10).
+    presence.heartbeat(AuthHandshakeInterceptor.userIdOf(session), session.getId());
   }
 }
