@@ -33,9 +33,17 @@ public class FrameWriter {
     send(session, new ServerFrame(FrameType.ERROR, clientMsgId, data));
   }
 
-  /** On overflow the decorator only throws; we close (4500). */
   public void send(WebSocketSession session, Object frame) throws IOException {
-    TextMessage message = new TextMessage(objectMapper.writeValueAsString(frame));
+    send(session, encode(frame));
+  }
+
+  /** Lets a caller check the byte size before sending. */
+  public TextMessage encode(Object frame) throws IOException {
+    return new TextMessage(objectMapper.writeValueAsString(frame));
+  }
+
+  /** On overflow the decorator only throws; we close (4500). */
+  public void send(WebSocketSession session, TextMessage message) throws IOException {
     try {
       session.sendMessage(message);
     } catch (SessionLimitExceededException ex) {

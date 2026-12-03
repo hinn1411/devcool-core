@@ -51,6 +51,15 @@ class ChannelAdapterIT extends AbstractJpaIT {
   }
 
   @Test
+  void findLastSeq_readsTheCommittedLastSeq_andIsEmptyForAnUnknownChannel() {
+    ChannelEntity channel = channelOf(alice);
+    setLastSeq(channel, 12);
+
+    assertThat(channels.findLastSeq(channel.getId())).contains(12L);
+    assertThat(channels.findLastSeq(Long.MAX_VALUE)).isEmpty();
+  }
+
+  @Test
   void unreadCount_isLastSeqMinusLastReadSeq() {
     ChannelEntity channel = channelOf(alice);
     message(channel, bob, 7, ContentType.TEXT, "hi");

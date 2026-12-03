@@ -262,7 +262,7 @@ The pieces are now connected:
 
 At-most-once *push* plus a gap-detectable `seq` plus a catch-up read is an honest design. Push is an optimisation; the database is the delivery guarantee.
 
-**Status:** fixed (P3-T03, P3-T04). The client side, `RESUME{lastSeq}` and `RESYNC_REQUIRED`, is P4 (ADR-0005).
+**Status:** fixed (P3-T03, P3-T04). The client side, `RESUME{lastSeq}` → `ACK{items}` or `ACK{resync}`, is P4-T09.
 
 ---
 

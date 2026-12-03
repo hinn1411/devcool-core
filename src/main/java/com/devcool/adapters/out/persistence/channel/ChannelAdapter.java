@@ -125,6 +125,11 @@ public class ChannelAdapter implements ChannelPort {
     return repo.bumpLastSeq(channelId);
   }
 
+  @Override
+  public Optional<Long> findLastSeq(Long channelId) {
+    return repo.findLastSeqById(channelId);
+  }
+
   private static ReplyPreview toLastMessage(ChannelListRow row) {
     return ReplyPreview.of(
         row.lastMessageId(),

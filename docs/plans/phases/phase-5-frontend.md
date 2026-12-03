@@ -66,7 +66,7 @@ frontend/
 - [ ] **P5-T07** Composer: optimistic send, pending/failed states, edit/delete, reply, emoji reactions, typing emit (throttled)
 - [ ] **P5-T08** Media: presigned PUT upload with a progress bar, image/video preview, size and type checks client-side
 - [ ] **P5-T09** Presence and typing UI; `READ` on scroll-to-bottom / visibility; read receipts in small channels
-- [ ] **P5-T10** Connection banner ("Reconnecting…"), `RESYNC_REQUIRED` handling, `RECONNECT` frame handling
+- [ ] **P5-T10** Connection banner ("Reconnecting…"), `ACK{resync}` handling, `RECONNECT` frame handling
 - [ ] **P5-T11** Search box (keyword search, P3-T13)
 - [ ] **P5-T12** Ask DevCool panel (P8c): streamed answer, clickable `[msg:id]` citations that jump to the message, cancel button
 - [ ] **P5-T13** Playwright E2E: two browser contexts, log in as two users, send, receive, see typing, reload and see history. Run in CI against docker compose

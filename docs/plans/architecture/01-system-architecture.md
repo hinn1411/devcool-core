@@ -164,9 +164,9 @@ sequenceDiagram
   C->>T: RESUME {channelId, lastSeq: 41}
   T->>T: SELECT … WHERE channel_id=? AND seq>41 ORDER BY seq LIMIT 200
   alt ≤ 200 missed
-    T-->>C: MESSAGE_NEW × k (in seq order)
+    T-->>C: ACK{upToSeq, items} (k items in seq order)
   else too many
-    T-->>C: RESYNC_REQUIRED → client refetches latest page over REST
+    T-->>C: ACK{resync, latestSeq} → client refetches latest page over REST
   end
 ```
 
