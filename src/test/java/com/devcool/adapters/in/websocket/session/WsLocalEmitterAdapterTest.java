@@ -15,6 +15,7 @@ import com.devcool.adapters.in.websocket.config.WsSendLimitsProps;
 import com.devcool.domain.chat.model.MessageDeletedEvent;
 import com.devcool.domain.chat.model.MessageEvent;
 import com.devcool.domain.chat.model.MessageUpdatedEvent;
+import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.chat.model.ReactionEvent;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
@@ -266,6 +267,28 @@ class WsLocalEmitterAdapterTest {
     assertThat(push.path("channelId").asLong()).isEqualTo(42L);
     assertThat(push.path("payload").path("userId").asLong()).isEqualTo(7L);
     assertThat(push.path("payload").path("seq").asLong()).isEqualTo(30L);
+  }
+
+  /** P4-T10: {@code PRESENCE {userId, status, lastSeen?}}. */
+  @Test
+  void v2Connection_receivesPresenceOnline_withoutLastSeen() throws Exception {
+    JsonNode push = pushToV2(PresenceEvent.online(42L, 7L));
+
+    assertThat(push.path("type").asText()).isEqualTo("PRESENCE");
+    assertThat(push.path("channelId").asLong()).isEqualTo(42L);
+    JsonNode payload = push.path("payload");
+    assertThat(payload.path("userId").asLong()).isEqualTo(7L);
+    assertThat(payload.path("status").asText()).isEqualTo("online");
+    assertThat(payload.has("lastSeen")).isFalse();
+  }
+
+  @Test
+  void v2Connection_receivesPresenceOffline_withLastSeen() throws Exception {
+    JsonNode push = pushToV2(PresenceEvent.offline(42L, 7L, EDITED));
+
+    JsonNode payload = push.path("payload");
+    assertThat(payload.path("status").asText()).isEqualTo("offline");
+    assertThat(payload.path("lastSeen").asText()).isEqualTo("2026-11-26T10:05:00Z");
   }
 
   /** v1 has no shape for these. */

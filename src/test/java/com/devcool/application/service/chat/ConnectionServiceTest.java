@@ -5,6 +5,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 import com.devcool.application.service.channel.ChannelAuthorizer;
 import com.devcool.domain.chat.port.in.command.ConnectCommand;
@@ -13,6 +14,7 @@ import com.devcool.domain.chat.port.in.command.SubscribeCommand;
 import com.devcool.domain.chat.port.in.command.UnsubscribeCommand;
 import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
 import com.devcool.domain.common.ForbiddenException;
+import com.devcool.domain.presence.port.in.PresenceUseCase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -25,6 +27,7 @@ class ConnectionServiceTest {
   @Mock private ChannelAuthorizer channelAuthorizer;
   @Mock private ConnectionRegistryPort connectionRegistryPort;
   @Mock private LocalChannelSubscriptions localChannelSubscriptions;
+  @Mock private PresenceUseCase presence;
   @InjectMocks private ConnectionService service;
 
   @Test
@@ -39,6 +42,33 @@ class ConnectionServiceTest {
     service.disconnect(new DisconnectCommand("conn-1"));
 
     verify(localChannelSubscriptions).removeConnection("conn-1");
+  }
+
+  /** P4-T10: every open socket counts towards the user's presence. */
+  @Test
+  void connect_tracksPresence() {
+    service.connect(new ConnectCommand("conn-1", 7L));
+
+    verify(presence).connected(7L, "conn-1");
+  }
+
+  /** P4-T10: the user is read before the registry forgets the connection. */
+  @Test
+  void disconnect_tracksPresenceForTheConnectionsUser() {
+    when(connectionRegistryPort.getUserId("conn-1")).thenReturn(7L);
+
+    service.disconnect(new DisconnectCommand("conn-1"));
+
+    verify(presence).disconnected(7L, "conn-1");
+  }
+
+  /** P4-T10: a second cleanup of the same socket (error, then close) is a no-op for presence. */
+  @Test
+  void disconnect_unknownConnection_skipsPresence() {
+    service.disconnect(new DisconnectCommand("conn-1"));
+
+    verify(localChannelSubscriptions).removeConnection("conn-1");
+    verifyNoInteractions(presence);
   }
 
   @Test
