@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,14 +74,24 @@ public class PresenceService implements PresenceUseCase {
     }
   }
 
+  /** Never throws: Valkey or the DB being down only makes presence stale (03 §11). */
+  private void touch(Long userId, String connectionId) {
+    try {
+      if (presencePort.touchConnection(userId, connectionId, CONNECTION_TTL)) {
+        pushToSmallChannels(
+            userId, channelId -> PresenceEvent.online(channelId, userId), connectionId);
+      }
+    } catch (RuntimeException ex) {
+      log.warn("Presence of user {} not updated for {}", userId, connectionId, ex);
+    }
+  }
+
   private void graceExpired(Long userId, String offlineToken, Instant lastSeen) {
     try {
-      if (!presencePort.confirmOffline(userId, offlineToken)) {
-        return;
-      }
-      persistLastSeen(userId, lastSeen);
-      for (Long channelId : memberPort.findSmallChannelIdsOfUser(userId, PUSH_MAX_MEMBERS)) {
-        eventPublisher.publishAfterCommit(PresenceEvent.offline(channelId, userId, lastSeen), null);
+      if (presencePort.confirmOffline(userId, offlineToken)) {
+        persistLastSeen(userId, lastSeen);
+        pushToSmallChannels(
+            userId, channelId -> PresenceEvent.offline(channelId, userId, lastSeen), null);
       }
     } catch (RuntimeException ex) {
       log.warn("Offline of user {} not published", userId, ex);
@@ -96,16 +107,11 @@ public class PresenceService implements PresenceUseCase {
     }
   }
 
-  /** Never throws: Valkey or the DB being down only makes presence stale (03 §11). */
-  private void touch(Long userId, String connectionId) {
-    try {
-      if (presencePort.touchConnection(userId, connectionId, CONNECTION_TTL)) {
-        for (Long channelId : memberPort.findSmallChannelIdsOfUser(userId, PUSH_MAX_MEMBERS)) {
-          eventPublisher.publishAfterCommit(PresenceEvent.online(channelId, userId), connectionId);
-        }
-      }
-    } catch (RuntimeException ex) {
-      log.warn("Presence of user {} not updated for {}", userId, connectionId, ex);
+  /** Bigger channels pull instead (03 §7): a push there costs members × online members. */
+  private void pushToSmallChannels(
+      Long userId, Function<Long, PresenceEvent> eventFor, String originConnectionId) {
+    for (Long channelId : memberPort.findSmallChannelIdsOfUser(userId, PUSH_MAX_MEMBERS)) {
+      eventPublisher.publishAfterCommit(eventFor.apply(channelId), originConnectionId);
     }
   }
 }
