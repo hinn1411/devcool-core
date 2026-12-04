@@ -29,6 +29,15 @@ public interface MemberRepository extends JpaRepository<MemberEntity, Long> {
 
   @Query(
       """
+      SELECT DISTINCT other.user.id
+      FROM MemberEntity mine JOIN MemberEntity other ON other.channel = mine.channel
+      WHERE mine.user.id = :userId AND other.user.id IN :candidateIds
+      """)
+  Set<Long> findCoMemberIds(
+      @Param("userId") Long userId, @Param("candidateIds") Collection<Long> candidateIds);
+
+  @Query(
+      """
       SELECT m.channel.id
       FROM MemberEntity m
       WHERE m.user.id = :userId AND m.channel.totalOfMembers <= :maxMembers

@@ -38,7 +38,10 @@ public class MemberAdapter implements MemberPort {
 
   @Override
   public Set<Long> findCoMemberIds(Long userId, Set<Long> candidateIds) {
-    throw new UnsupportedOperationException();
+    if (candidateIds.isEmpty()) {
+      return Set.of();
+    }
+    return repo.findCoMemberIds(userId, candidateIds);
   }
 
   @Override

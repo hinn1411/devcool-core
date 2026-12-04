@@ -5,6 +5,7 @@ import com.devcool.domain.presence.port.out.PresencePort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.core.io.ClassPathResource;
@@ -43,6 +44,9 @@ public class RedisPresenceAdapter implements PresencePort {
   private static final RedisScript<Long> CONFIRM_OFFLINE =
       RedisScript.of(new ClassPathResource("redis/presence-confirm-offline.lua"), Long.class);
 
+  private static final RedisScript<Long> COUNT_LIVE =
+      RedisScript.of(new ClassPathResource("redis/presence-count-live.lua"), Long.class);
+
   private final StringRedisTemplate redis;
 
   public RedisPresenceAdapter(StringRedisTemplate redis) {
@@ -75,7 +79,20 @@ public class RedisPresenceAdapter implements PresencePort {
 
   @Override
   public Set<Long> findOnline(Collection<Long> userIds) {
-    throw new UnsupportedOperationException();
+    // One single-slot call per user: a multi-key script can't span cluster slots. At most 100
+    // ids per pull (P4-T13 rate-limits it), each a sub-ms round trip in the same AZ.
+    try {
+      Set<Long> online = new HashSet<>();
+      for (Long userId : userIds) {
+        Long live = redis.execute(COUNT_LIVE, keys(userId).subList(0, 1));
+        if (live != null && live > 0) {
+          online.add(userId);
+        }
+      }
+      return online;
+    } catch (DataAccessException e) {
+      throw new ServiceUnavailableException("Presence store unavailable", e);
+    }
   }
 
   /** Runs a script returning {transition flag, earliest live expiry or -1}; returns the flag. */
