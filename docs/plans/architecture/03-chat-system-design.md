@@ -163,12 +163,13 @@ flowchart LR
 
 | Piece | Design |
 |---|---|
-| Liveness | Key `presence:conn:{connId}` → userId, TTL 60 s. Refreshed on every client `PING` (every 25 s) |
-| User online | Set `presence:user:{userId}` of live connIds. Online ⇔ set non-empty (after pruning expired conns) |
-| Transitions | First connection → publish `PRESENCE{online}`. Last connection closed or expired → persist `app_user.last_seen_at`, publish `PRESENCE{offline, lastSeen}` |
-| Crash safety | A task that dies doesn't run cleanup. TTL expiry covers it; a small sweeper (keyspace notifications or a periodic scan in the worker) emits the offline event |
-| Audience | Presence events go to channels the user shares with others **that have ≤ 50 members** (DMs, lounges). For big forums, clients **pull** presence for visible members (`GET /presence?userIds=`) |
-| Flap control | Offline is published only after a 10 s grace period, so a page refresh doesn't flash offline/online |
+| Liveness | ZSET `presence:{userId}:conns`, connId → expiry ms scored with Valkey `TIME` (node clocks don't matter). `PING` (every 25 s) and connect run one touch script: score = now + 60 s |
+| User online | Online ⇔ a score > now. Each write script prunes expired entries first; a pull counts live ones read-only. The `{userId}` hash tag keeps a user's keys in one cluster slot, so one Lua script per op is atomic |
+| Transitions | Touch returns "became online" only when no live conn **and** no pending offline existed → `PRESENCE{online}`. Removing the last live conn returns "went offline" (removing an unknown conn never does) |
+| Flap control (fenced grace) | The last close writes `presence:{userId}:pending = <fresh token>` in the same script and starts a node-local 10 s timer. A touch deletes `pending` (reconnect resumes silently). When the timer fires, a compare-and-delete succeeds only if the token still matches and no conn is live → persist `app_user.last_seen_at` (the close time), publish `PRESENCE{offline, lastSeen}`. A stale timer from an older close does nothing |
+| Crash safety | A dead task runs no timer. Expiry is data, not a key TTL, so it stays findable: `presence:due` (userId → earliest live expiry, add-only, written after each script) lets the P4-T11 worker sweep users whose conns expired, plus stale `pending` tokens. No keyspace notifications: `CONFIG` is restricted on ElastiCache Serverless |
+| Audience | One `PresenceEvent(channelId, …)` per channel of the user **with ≤ 50 members** (DMs, lounges) on `chat:ch:{id}`; delivery re-checks membership. Bigger channels **pull** `GET /api/v1/presence?userIds=` (1–100 ids, else 400): only users sharing a channel with the caller are returned, others silently omitted |
+| Degrade | Valkey down → connect and `PING` still succeed; presence goes stale and is logged (§11). The pull answers 503 |
 
 Push vs pull trade-off: pushing presence to every co-member costs O(members) per status change. That's fine for DMs, but it's a fan-out storm for large groups. The hybrid (push small, pull large) is the standard answer.
 
