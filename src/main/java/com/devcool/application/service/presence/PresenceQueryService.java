@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Presence pull, co-members only (03 §7, P4-T10). */
 @Service
@@ -25,14 +26,15 @@ import org.springframework.stereotype.Service;
     justification = "Spring injects shared singleton beans; they are not owned state")
 public class PresenceQueryService implements GetPresenceQuery {
 
-  /** One screen of member avatars; counted before de-duplication, so the request size is bound. */
-  static final int MAX_IDS = 100;
+  /** Counted before de-duplication. */
+  static final int MAX_IDS = 20;
 
   private final MemberPort memberPort;
   private final PresencePort presencePort;
   private final UserPort userPort;
 
   @Override
+  @Transactional(readOnly = true)
   public List<UserPresence> byUserIds(Long callerId, List<Long> userIds) {
     if (userIds == null || userIds.isEmpty() || userIds.size() > MAX_IDS) {
       throw new InvalidPresenceQueryException("userIds must hold 1 to " + MAX_IDS + " ids");

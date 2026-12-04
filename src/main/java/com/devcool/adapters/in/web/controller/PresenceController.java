@@ -25,7 +25,7 @@ public class PresenceController {
   private final PresenceDtoMapper mapper;
 
   @Operation(
-      summary = "Presence of up to 100 users",
+      summary = "Presence of up to 20 users",
       description = "Only users sharing a channel with you are returned; others are omitted.")
   @GetMapping
   ResponseEntity<ApiSuccessResponse<List<PresenceResponse>>> getPresence(

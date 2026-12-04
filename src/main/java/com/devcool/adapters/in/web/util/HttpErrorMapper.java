@@ -32,6 +32,7 @@ public class HttpErrorMapper {
               INVALID_EMOJI,
               INVALID_SEARCH_QUERY,
               INVALID_PRESENCE_QUERY,
+              INVALID_REQUEST,
               INVALID_OBJECT_KEY ->
           HttpStatus.BAD_REQUEST;
       case REFRESH_TOKEN_INVALID, INVALID_CREDENTIALS, UNAUTHENTICATED -> HttpStatus.UNAUTHORIZED;

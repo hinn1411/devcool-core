@@ -81,17 +81,17 @@ class PresenceQueryServiceTest {
   }
 
   @Test
-  void moreThan100Ids_areRejected() {
-    assertThatThrownBy(() -> service.byUserIds(CALLER, ids(101)))
+  void moreThan20Ids_areRejected() {
+    assertThatThrownBy(() -> service.byUserIds(CALLER, ids(21)))
         .isInstanceOf(InvalidPresenceQueryException.class);
     verifyNoInteractions(memberPort, presencePort, userPort);
   }
 
   @Test
-  void exactly100Ids_areAccepted() {
+  void exactly20Ids_areAccepted() {
     when(memberPort.findCoMemberIds(anyLong(), any())).thenReturn(Set.of());
 
-    assertThat(service.byUserIds(CALLER, ids(100))).isEmpty();
+    assertThat(service.byUserIds(CALLER, ids(20))).isEmpty();
   }
 
   @Test

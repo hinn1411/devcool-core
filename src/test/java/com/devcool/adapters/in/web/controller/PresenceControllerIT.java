@@ -85,11 +85,16 @@ class PresenceControllerIT extends AbstractIntegrationTest {
   }
 
   @Test
-  void moreThan100Ids_is400() throws Exception {
+  void moreThan20Ids_is400() throws Exception {
     String ids =
-        LongStream.rangeClosed(1, 101).mapToObj(String::valueOf).collect(Collectors.joining(","));
+        LongStream.rangeClosed(1, 21).mapToObj(String::valueOf).collect(Collectors.joining(","));
 
     pull(alice, ids).andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void nonNumericId_is400() throws Exception {
+    pull(alice, "abc").andExpect(status().isBadRequest());
   }
 
   @Test

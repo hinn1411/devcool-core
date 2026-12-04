@@ -16,6 +16,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.IntPredicate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
@@ -27,6 +29,11 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Autowired PresencePort presence;
   @Autowired StringRedisTemplate redis;
+  @Autowired ReactiveStringRedisTemplate reactiveRedis;
+
+  @Autowired
+  @Qualifier("backplaneNodeId")
+  String nodeId;
 
   /** The shared container may be reused across runs: pick a user nobody else uses. */
   private final long userId = ThreadLocalRandom.current().nextLong(1_000_000, Long.MAX_VALUE);
@@ -77,11 +84,11 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   @Test
   void touchResetsScoreToNowPlusTtl() {
     presence.touchConnection(userId, "a", TTL);
-    redis.opsForZSet().add(conns, "a", valkeyNowMillis() + 5_000);
+    redis.opsForZSet().add(conns, member("a"), valkeyNowMillis() + 5_000);
 
     presence.touchConnection(userId, "a", TTL);
 
-    assertThat(redis.opsForZSet().score(conns, "a"))
+    assertThat(redis.opsForZSet().score(conns, member("a")))
         .isCloseTo(valkeyNowMillis() + TTL.toMillis(), within(2_000.0));
     assertThat(redis.getExpire(conns)).as("safety expiry on the user's key").isPositive();
   }
@@ -101,13 +108,13 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   @Test
   void updatesDueIndexWithEarliestExpiry() {
     presence.touchConnection(userId, "a", TTL);
-    redis.opsForZSet().add(conns, "a", valkeyNowMillis() + 30_000);
+    redis.opsForZSet().add(conns, member("a"), valkeyNowMillis() + 30_000);
     presence.touchConnection(userId, "b", TTL);
 
-    assertThat(due()).isEqualTo(redis.opsForZSet().score(conns, "a"));
+    assertThat(due()).isEqualTo(redis.opsForZSet().score(conns, member("a")));
 
     presence.removeConnection(userId, "a", "t");
-    assertThat(due()).isEqualTo(redis.opsForZSet().score(conns, "b"));
+    assertThat(due()).isEqualTo(redis.opsForZSet().score(conns, member("b")));
 
     presence.removeConnection(userId, "b", "t");
     assertThat(due()).as("kept for the P4-T11 sweeper when the user goes empty").isNotNull();
@@ -172,6 +179,28 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     assertThat(redis.getExpire("presence:{" + userId + "}:pending")).isPositive();
   }
 
+  // ---- review fixes ----
+
+  @Test
+  void sameConnectionIdOnTwoNodesCountsAsTwoConnections() {
+    PresencePort otherNode = new RedisPresenceAdapter(redis, reactiveRedis, "other-node");
+
+    assertThat(presence.touchConnection(userId, "1", TTL)).isTrue();
+    assertThat(otherNode.touchConnection(userId, "1", TTL)).isFalse();
+
+    assertThat(presence.removeConnection(userId, "1", "t")).as("other node still live").isFalse();
+  }
+
+  @Test
+  void lateTouchAfterCloseDoesNotReviveTheConnection() {
+    presence.touchConnection(userId, "a", TTL);
+    presence.removeConnection(userId, "a", "t1");
+
+    assertThat(presence.touchConnection(userId, "a", TTL)).isFalse();
+    assertThat(redis.opsForZSet().zCard(conns)).isZero();
+    assertThat(presence.confirmOffline(userId, "t1")).as("offline still confirms").isTrue();
+  }
+
   // ---- slice D: pull (#6) ----
 
   @Test
@@ -185,6 +214,10 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     assertThat(redis.opsForZSet().zCard("presence:{" + expired + "}:conns"))
         .as("a read never prunes")
         .isEqualTo(1);
+  }
+
+  private String member(String connectionId) {
+    return nodeId + ":" + connectionId;
   }
 
   private Double due() {
