@@ -85,6 +85,35 @@ class MemberAdapterIT extends AbstractJpaIT {
         .containsExactlyInAnyOrder(alice.getId(), bob.getId());
   }
 
+  /** P4-T10 #1: presence is pushed only to channels with at most 50 members. */
+  @Test
+  void findSmallChannelIdsOfUser_includesUpTo50_excludes51AndOthers() {
+    ChannelEntity fifty = channel(alice);
+    fifty.setTotalOfMembers(50);
+    member(alice, fifty);
+    ChannelEntity fiftyOne = channel(alice);
+    fiftyOne.setTotalOfMembers(51);
+    member(alice, fiftyOne);
+    UserEntity bob = user();
+    member(bob, channel(bob));
+    em.flush();
+
+    assertThat(members.findSmallChannelIdsOfUser(alice.getId(), 50))
+        .containsExactlyInAnyOrder(channel.getId(), fifty.getId());
+  }
+
+  /** P4-T10 slice D: presence pull sees only users sharing a channel with the caller. */
+  @Test
+  void findCoMemberIds_keepsOnlyUsersSharingAChannel() {
+    UserEntity bob = user();
+    member(bob, channel);
+    UserEntity carol = user();
+    member(carol, channel(carol));
+
+    assertThat(members.findCoMemberIds(alice.getId(), Set.of(bob.getId(), carol.getId(), -1L)))
+        .containsExactly(bob.getId());
+  }
+
   /** P3-T10: a member added to a channel with history starts with 0 unread. */
   @Test
   void addMembers_startCaughtUpAtLastSeq() {

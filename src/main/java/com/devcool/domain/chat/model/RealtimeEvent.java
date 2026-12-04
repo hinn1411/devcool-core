@@ -6,6 +6,7 @@ public sealed interface RealtimeEvent
         MessageUpdatedEvent,
         MessageDeletedEvent,
         ReactionEvent,
-        ReadReceiptEvent {
+        ReadReceiptEvent,
+        PresenceEvent {
   Long channelId();
 }

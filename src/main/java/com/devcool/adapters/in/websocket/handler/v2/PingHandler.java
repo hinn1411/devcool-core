@@ -3,7 +3,9 @@ package com.devcool.adapters.in.websocket.handler.v2;
 import com.devcool.adapters.in.websocket.dto.v2.ClientEnvelope;
 import com.devcool.adapters.in.websocket.dto.v2.EmptyPayload;
 import com.devcool.adapters.in.websocket.dto.v2.ServerEnvelope;
+import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
+import com.devcool.domain.presence.port.in.PresenceUseCase;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +21,7 @@ import org.springframework.web.socket.WebSocketSession;
 public class PingHandler implements FrameHandler<EmptyPayload> {
 
   private final FrameWriter writer;
+  private final PresenceUseCase presence;
 
   @Override
   public String type() {
@@ -34,5 +37,7 @@ public class PingHandler implements FrameHandler<EmptyPayload> {
   public void handle(WebSocketSession session, ClientEnvelope frame, EmptyPayload payload)
       throws IOException {
     writer.send(session, ServerEnvelope.pong(frame.reqId()));
+    // After the PONG: liveness must not wait on Valkey (P4-T10).
+    presence.heartbeat(AuthHandshakeInterceptor.userIdOf(session), session.getId());
   }
 }

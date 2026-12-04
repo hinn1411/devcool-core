@@ -6,10 +6,14 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
+import com.devcool.domain.presence.port.in.PresenceUseCase;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,14 +31,27 @@ class PingHandlerTest {
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Mock private WebSocketSession session;
+  @Mock private PresenceUseCase presence;
 
   private FrameDispatcher dispatcher;
 
   @BeforeEach
   void setUp() {
     FrameWriter writer = new FrameWriter(objectMapper);
-    dispatcher = new FrameDispatcher(objectMapper, writer, List.of(new PingHandler(writer)));
+    dispatcher =
+        new FrameDispatcher(objectMapper, writer, List.of(new PingHandler(writer, presence)));
     lenient().when(session.getId()).thenReturn("conn-1");
+    Map<String, Object> attributes = new HashMap<>();
+    attributes.put(AuthHandshakeInterceptor.ATTR_USER_ID, 7L);
+    lenient().when(session.getAttributes()).thenReturn(attributes);
+  }
+
+  /** P4-T10 #5: a PING keeps this connection live. */
+  @Test
+  void ping_refreshesPresenceOfThisConnection() throws Exception {
+    dispatch("{\"v\":2,\"type\":\"PING\",\"reqId\":\"p-1\"}");
+
+    verify(presence).heartbeat(7L, "conn-1");
   }
 
   @Test

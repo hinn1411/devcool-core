@@ -163,12 +163,14 @@ flowchart LR
 
 | Piece | Design |
 |---|---|
-| Liveness | Key `presence:conn:{connId}` → userId, TTL 60 s. Refreshed on every client `PING` (every 25 s) |
-| User online | Set `presence:user:{userId}` of live connIds. Online ⇔ set non-empty (after pruning expired conns) |
-| Transitions | First connection → publish `PRESENCE{online}`. Last connection closed or expired → persist `app_user.last_seen_at`, publish `PRESENCE{offline, lastSeen}` |
-| Crash safety | A task that dies doesn't run cleanup. TTL expiry covers it; a small sweeper (keyspace notifications or a periodic scan in the worker) emits the offline event |
-| Audience | Presence events go to channels the user shares with others **that have ≤ 50 members** (DMs, lounges). For big forums, clients **pull** presence for visible members (`GET /presence?userIds=`) |
-| Flap control | Offline is published only after a 10 s grace period, so a page refresh doesn't flash offline/online |
+| Liveness | ZSET `presence:{userId}:conns`: `nodeId:connId` → expiry ms, Valkey `TIME`. Connect and `PING` (25 s) run one touch script: expiry = now + 60 s |
+| Online | Some expiry > now. Write scripts prune first; the `{userId}` hash tag keeps a user's keys in one slot, so each op is one atomic script |
+| Transitions | Online: touch with no live conn and no pending offline. Offline: removing the last live conn (an unknown conn never counts). A conn closed in the last 2 min (`:closed`) can't be revived by a late `PING` |
+| Fenced grace | The last close sets `presence:{userId}:pending = <token>` atomically and starts a 10 s node-local timer; a touch deletes it. The timer compare-and-deletes: token still there and no live conn → persist `last_seen_at` (close time), publish `PRESENCE{offline, lastSeen}`. A stale timer does nothing |
+| Crash safety | Expiry is data, so the P4-T11 worker can sweep `presence:due` (userId → earliest expiry, add-only) and stale `pending`. No keyspace notifications: `CONFIG` is restricted on Serverless |
+| Audience | Push: one `PresenceEvent` per channel ≤ 50 members on `chat:ch:{id}`, membership re-checked at delivery. Bigger channels pull `GET /api/v1/presence?userIds=` (1–20 ids, else 400): co-members only, others omitted |
+| Degrade | Valkey down → connect and `PING` still succeed, presence goes stale (§11). The pull answers 503 |
+| Accepted risk | Co-membership is self-granted (open a DM, add anyone to a new channel), so anyone can watch a user's presence. Later options: consent before a DM counts, a visibility setting, coarser `lastSeenAt` |
 
 Push vs pull trade-off: pushing presence to every co-member costs O(members) per status change. That's fine for DMs, but it's a fan-out storm for large groups. The hybrid (push small, pull large) is the standard answer.
 

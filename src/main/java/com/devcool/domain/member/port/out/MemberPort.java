@@ -15,6 +15,12 @@ public interface MemberPort {
 
   boolean existMemberOfChannelByUserId(Long channelId, Long userId);
 
+  /** The user's channels with at most {@code maxMembers} members. */
+  List<Long> findSmallChannelIdsOfUser(Long userId, int maxMembers);
+
+  /** The candidates sharing at least one channel with the user. */
+  Set<Long> findCoMemberIds(Long userId, Set<Long> candidateIds);
+
   /** The user's role in the channel, or empty when the user is not a member. */
   Optional<MemberType> findRoleOfMember(Long channelId, Long userId);
 

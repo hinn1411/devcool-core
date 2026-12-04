@@ -1,6 +1,6 @@
 # 0006 — Valkey/Redis pub/sub backplane with per-channel topics
 
-- **Status:** Accepted
+- **Status:** Accepted; presence routing amended by [0015](0015-presence-push-per-small-channel.md)
 - **Date:** 2026-09-29
 - **Phase:** P4
 

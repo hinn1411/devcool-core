@@ -18,6 +18,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
@@ -79,6 +80,19 @@ public class ApiExceptionHandler {
                 ErrorCode.VALIDATION_ERROR.code(),
                 "Input validation failed",
                 Map.of("fields", paramErrors)));
+  }
+
+  /** E.g. {@code ?userIds=abc}; the value isn't echoed. */
+  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+  public ResponseEntity<ApiErrorResponse> handleTypeMismatch(
+      MethodArgumentTypeMismatchException ex) {
+    return ResponseEntity.badRequest()
+        .body(
+            ApiResponseFactory.error(
+                HttpStatus.BAD_REQUEST,
+                ErrorCode.INVALID_REQUEST.code(),
+                "Invalid value for parameter " + ex.getName(),
+                Map.of()));
   }
 
   /** Rejected by the servlet multipart limits before reaching a controller. */

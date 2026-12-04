@@ -4,12 +4,14 @@ import com.devcool.adapters.in.websocket.dto.MessagePush;
 import com.devcool.adapters.in.websocket.dto.v2.MessageDeletedPayload;
 import com.devcool.adapters.in.websocket.dto.v2.MessageNewPayload;
 import com.devcool.adapters.in.websocket.dto.v2.MessageUpdatedPayload;
+import com.devcool.adapters.in.websocket.dto.v2.PresencePayload;
 import com.devcool.adapters.in.websocket.dto.v2.ReactionPayload;
 import com.devcool.adapters.in.websocket.dto.v2.ReadReceiptPayload;
 import com.devcool.adapters.in.websocket.dto.v2.ServerEnvelope;
 import com.devcool.domain.chat.model.MessageDeletedEvent;
 import com.devcool.domain.chat.model.MessageEvent;
 import com.devcool.domain.chat.model.MessageUpdatedEvent;
+import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.chat.model.ReactionEvent;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
@@ -80,6 +82,7 @@ public class WsLocalEmitterAdapter implements LocalEmitterPort {
       case ReactionEvent e -> ServerEnvelope.event("REACTION", channelId, ReactionPayload.from(e));
       case ReadReceiptEvent e ->
           ServerEnvelope.event("READ_RECEIPT", channelId, ReadReceiptPayload.from(e));
+      case PresenceEvent e -> ServerEnvelope.event("PRESENCE", channelId, PresencePayload.from(e));
     };
   }
 }
