@@ -15,10 +15,10 @@ public interface MemberPort {
 
   boolean existMemberOfChannelByUserId(Long channelId, Long userId);
 
-  /** Ids of the user's channels with at most {@code maxMembers} members (presence push, P4-T10). */
+  /** The user's channels with at most {@code maxMembers} members. */
   List<Long> findSmallChannelIdsOfUser(Long userId, int maxMembers);
 
-  /** The subset of {@code candidateIds} sharing at least one channel with the user (P4-T10). */
+  /** The candidates sharing at least one channel with the user. */
   Set<Long> findCoMemberIds(Long userId, Set<Long> candidateIds);
 
   /** The user's role in the channel, or empty when the user is not a member. */

@@ -10,8 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Node-local delayed tasks. One scheduler thread only hands each due task to its own virtual
- * thread, so a slow task (Valkey, DB) never delays the next one.
+ * One scheduler thread hands each due task to its own virtual thread, so slow tasks don't queue.
  */
 @Component
 public class VirtualThreadDelayedTaskAdapter implements DelayedTaskPort, AutoCloseable {
@@ -30,7 +29,7 @@ public class VirtualThreadDelayedTaskAdapter implements DelayedTaskPort, AutoClo
         TimeUnit.MILLISECONDS);
   }
 
-  /** Pending tasks are dropped: the P4-T11 sweeper covers a node that stops mid-grace. */
+  /** Drops pending tasks (P4-T11 sweeps). */
   @Override
   public void close() {
     scheduler.shutdownNow();

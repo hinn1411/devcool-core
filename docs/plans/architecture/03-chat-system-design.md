@@ -163,13 +163,14 @@ flowchart LR
 
 | Piece | Design |
 |---|---|
-| Liveness | ZSET `presence:{userId}:conns`, connId → expiry ms scored with Valkey `TIME` (node clocks don't matter). `PING` (every 25 s) and connect run one touch script: score = now + 60 s |
-| User online | Online ⇔ a score > now. Each write script prunes expired entries first; a pull counts live ones read-only. The `{userId}` hash tag keeps a user's keys in one cluster slot, so one Lua script per op is atomic |
-| Transitions | Touch returns "became online" only when no live conn **and** no pending offline existed → `PRESENCE{online}`. Removing the last live conn returns "went offline" (removing an unknown conn never does) |
-| Flap control (fenced grace) | The last close writes `presence:{userId}:pending = <fresh token>` in the same script and starts a node-local 10 s timer. A touch deletes `pending` (reconnect resumes silently). When the timer fires, a compare-and-delete succeeds only if the token still matches and no conn is live → persist `app_user.last_seen_at` (the close time), publish `PRESENCE{offline, lastSeen}`. A stale timer from an older close does nothing |
-| Crash safety | A dead task runs no timer. Expiry is data, not a key TTL, so it stays findable: `presence:due` (userId → earliest live expiry, add-only, written after each script) lets the P4-T11 worker sweep users whose conns expired, plus stale `pending` tokens. No keyspace notifications: `CONFIG` is restricted on ElastiCache Serverless |
-| Audience | One `PresenceEvent(channelId, …)` per channel of the user **with ≤ 50 members** (DMs, lounges) on `chat:ch:{id}`; delivery re-checks membership. Bigger channels **pull** `GET /api/v1/presence?userIds=` (1–100 ids, else 400): only users sharing a channel with the caller are returned, others silently omitted |
-| Degrade | Valkey down → connect and `PING` still succeed; presence goes stale and is logged (§11). The pull answers 503 |
+| Liveness | ZSET `presence:{userId}:conns`: `nodeId:connId` → expiry ms, Valkey `TIME`. Connect and `PING` (25 s) run one touch script: expiry = now + 60 s |
+| Online | Some expiry > now. Write scripts prune first; the `{userId}` hash tag keeps a user's keys in one slot, so each op is one atomic script |
+| Transitions | Online: touch with no live conn and no pending offline. Offline: removing the last live conn (an unknown conn never counts). A conn closed in the last 2 min (`:closed`) can't be revived by a late `PING` |
+| Fenced grace | The last close sets `presence:{userId}:pending = <token>` atomically and starts a 10 s node-local timer; a touch deletes it. The timer compare-and-deletes: token still there and no live conn → persist `last_seen_at` (close time), publish `PRESENCE{offline, lastSeen}`. A stale timer does nothing |
+| Crash safety | Expiry is data, so the P4-T11 worker can sweep `presence:due` (userId → earliest expiry, add-only) and stale `pending`. No keyspace notifications: `CONFIG` is restricted on Serverless |
+| Audience | Push: one `PresenceEvent` per channel ≤ 50 members on `chat:ch:{id}`, membership re-checked at delivery. Bigger channels pull `GET /api/v1/presence?userIds=` (1–20 ids, else 400): co-members only, others omitted |
+| Degrade | Valkey down → connect and `PING` still succeed, presence goes stale (§11). The pull answers 503 |
+| Accepted risk | Co-membership is self-granted (open a DM, add anyone to a new channel), so anyone can watch a user's presence. Later options: consent before a DM counts, a visibility setting, coarser `lastSeenAt` |
 
 Push vs pull trade-off: pushing presence to every co-member costs O(members) per status change. That's fine for DMs, but it's a fan-out storm for large groups. The hybrid (push small, pull large) is the standard answer.
 

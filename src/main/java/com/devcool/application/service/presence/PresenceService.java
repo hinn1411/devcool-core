@@ -29,13 +29,13 @@ public class PresenceService implements PresenceUseCase {
 
   private static final Logger log = LoggerFactory.getLogger(PresenceService.class);
 
-  /** A connection stays live this long without a PING (the client pings every 25 s). */
+  /** Client pings every 25 s. */
   static final Duration CONNECTION_TTL = Duration.ofSeconds(60);
 
-  /** Presence is pushed only to channels this small; bigger ones pull (03 §7). */
+  /** Bigger channels pull (03 §7). */
   static final int PUSH_MAX_MEMBERS = 50;
 
-  /** A last close waits this long before offline, so a reload or network blip stays silent. */
+  /** A reload or network blip stays silent. */
   static final Duration OFFLINE_GRACE = Duration.ofSeconds(10);
 
   private final PresencePort presencePort;
@@ -56,11 +56,7 @@ public class PresenceService implements PresenceUseCase {
     touch(userId, connectionId);
   }
 
-  /**
-   * A last close starts the grace with a fresh token stored in Valkey. Only the timer holding the
-   * current token may confirm offline, so a stale timer (reconnect and close elsewhere since) does
-   * nothing.
-   */
+  /** A last close starts the grace with a fresh token; only the current token confirms offline. */
   @Override
   public void disconnected(Long userId, String connectionId) {
     Instant closedAt = clock.instant();
@@ -74,7 +70,7 @@ public class PresenceService implements PresenceUseCase {
     }
   }
 
-  /** Never throws: Valkey or the DB being down only makes presence stale (03 §11). */
+  /** Never throws: an outage only makes presence stale (03 §11). */
   private void touch(Long userId, String connectionId) {
     try {
       if (presencePort.touchConnection(userId, connectionId, CONNECTION_TTL)) {
@@ -98,7 +94,7 @@ public class PresenceService implements PresenceUseCase {
     }
   }
 
-  /** The token is already spent, so a failed write must not also cost the offline push. */
+  /** The token is spent: a failed write must not also cost the offline push. */
   private void persistLastSeen(Long userId, Instant lastSeen) {
     try {
       transactions.executeWithoutResult(status -> userPort.updateLastSeen(userId, lastSeen));
@@ -107,7 +103,6 @@ public class PresenceService implements PresenceUseCase {
     }
   }
 
-  /** Bigger channels pull instead (03 §7): a push there costs members × online members. */
   private void pushToSmallChannels(
       Long userId, Function<Long, PresenceEvent> eventFor, String originConnectionId) {
     for (Long channelId : memberPort.findSmallChannelIdsOfUser(userId, PUSH_MAX_MEMBERS)) {
