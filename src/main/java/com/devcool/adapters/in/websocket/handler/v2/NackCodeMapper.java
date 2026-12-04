@@ -32,6 +32,7 @@ public final class NackCodeMapper {
               INVALID_CHANNEL_CURSOR,
               INVALID_EMOJI,
               INVALID_SEARCH_QUERY,
+              INVALID_PRESENCE_QUERY,
               INVALID_OBJECT_KEY,
               UNSUPPORTED_MEDIA_TYPE,
               TOO_LARGE_MEDIA ->

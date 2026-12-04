@@ -172,6 +172,21 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     assertThat(redis.getExpire("presence:{" + userId + "}:pending")).isPositive();
   }
 
+  // ---- slice D: pull (#6) ----
+
+  @Test
+  void findOnlineKeepsOnlyUsersWithALiveConnection() {
+    long expired = userId + 1;
+    long never = userId + 2;
+    presence.touchConnection(userId, "a", TTL);
+    redis.opsForZSet().add("presence:{" + expired + "}:conns", "x", valkeyNowMillis() - 1_000);
+
+    assertThat(presence.findOnline(List.of(userId, expired, never))).containsExactly(userId);
+    assertThat(redis.opsForZSet().zCard("presence:{" + expired + "}:conns"))
+        .as("a read never prunes")
+        .isEqualTo(1);
+  }
+
   private Double due() {
     return redis.opsForZSet().score("presence:due", String.valueOf(userId));
   }

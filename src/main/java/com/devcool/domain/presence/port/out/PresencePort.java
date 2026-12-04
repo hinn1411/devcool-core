@@ -1,6 +1,8 @@
 package com.devcool.domain.presence.port.out;
 
 import java.time.Duration;
+import java.util.Collection;
+import java.util.Set;
 
 /** Per-user live connections shared by every node (03 §7). */
 public interface PresencePort {
@@ -23,4 +25,7 @@ public interface PresencePort {
    * does nothing.
    */
   boolean confirmOffline(Long userId, String offlineToken);
+
+  /** The subset of {@code userIds} with at least one live connection. Read-only. */
+  Set<Long> findOnline(Collection<Long> userIds);
 }

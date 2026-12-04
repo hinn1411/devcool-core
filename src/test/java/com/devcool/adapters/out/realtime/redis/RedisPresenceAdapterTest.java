@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 
 import com.devcool.domain.common.ServiceUnavailableException;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -30,6 +31,12 @@ class RedisPresenceAdapterTest {
   @Test
   void removeMapsAnOutageToServiceUnavailable() {
     assertThatThrownBy(() -> adapter.removeConnection(7L, "c", "t"))
+        .isInstanceOf(ServiceUnavailableException.class);
+  }
+
+  @Test
+  void findOnlineMapsAnOutageToServiceUnavailable() {
+    assertThatThrownBy(() -> adapter.findOnline(List.of(7L)))
         .isInstanceOf(ServiceUnavailableException.class);
   }
 

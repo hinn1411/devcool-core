@@ -4,7 +4,9 @@ import com.devcool.domain.common.ServiceUnavailableException;
 import com.devcool.domain.presence.port.out.PresencePort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -69,6 +71,11 @@ public class RedisPresenceAdapter implements PresencePort {
     } catch (DataAccessException e) {
       throw new ServiceUnavailableException("Presence store unavailable", e);
     }
+  }
+
+  @Override
+  public Set<Long> findOnline(Collection<Long> userIds) {
+    throw new UnsupportedOperationException();
   }
 
   /** Runs a script returning {transition flag, earliest live expiry or -1}; returns the flag. */

@@ -102,6 +102,18 @@ class MemberAdapterIT extends AbstractJpaIT {
         .containsExactlyInAnyOrder(channel.getId(), fifty.getId());
   }
 
+  /** P4-T10 slice D: presence pull sees only users sharing a channel with the caller. */
+  @Test
+  void findCoMemberIds_keepsOnlyUsersSharingAChannel() {
+    UserEntity bob = user();
+    member(bob, channel);
+    UserEntity carol = user();
+    member(carol, channel(carol));
+
+    assertThat(members.findCoMemberIds(alice.getId(), Set.of(bob.getId(), carol.getId(), -1L)))
+        .containsExactly(bob.getId());
+  }
+
   /** P3-T10: a member added to a channel with history starts with 0 unread. */
   @Test
   void addMembers_startCaughtUpAtLastSeq() {
