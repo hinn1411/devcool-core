@@ -13,7 +13,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * {@code presence:{u}:conns}: a ZSET of connId → expiry ms, scored with Valkey {@code TIME} so node
- * clocks don't matter. The {@code {u}} hash tag keeps a user's keys in one slot for the scripts.
+ * clocks don't matter. {@code presence:{u}:pending} holds the offline token of a running grace
+ * timer. The {@code {u}} hash tag keeps a user's keys in one slot for the scripts.
  *
  * <p>{@code presence:due} (userId → earliest live expiry) is the P4-T11 sweeper's index. It lives
  * in another slot, so it's written after the script and only ever added to: while a user has live
@@ -37,6 +38,9 @@ public class RedisPresenceAdapter implements PresencePort {
   private static final RedisScript<List> REMOVE =
       RedisScript.of(new ClassPathResource("redis/presence-remove.lua"), List.class);
 
+  private static final RedisScript<Long> CONFIRM_OFFLINE =
+      RedisScript.of(new ClassPathResource("redis/presence-confirm-offline.lua"), Long.class);
+
   private final StringRedisTemplate redis;
 
   public RedisPresenceAdapter(StringRedisTemplate redis) {
@@ -55,19 +59,23 @@ public class RedisPresenceAdapter implements PresencePort {
 
   @Override
   public boolean removeConnection(Long userId, String connectionId, String offlineToken) {
-    return run(userId, REMOVE, connectionId);
+    return run(userId, REMOVE, connectionId, offlineToken, String.valueOf(RETENTION.toMillis()));
   }
 
   @Override
   public boolean confirmOffline(Long userId, String offlineToken) {
-    throw new UnsupportedOperationException();
+    try {
+      return Long.valueOf(1).equals(redis.execute(CONFIRM_OFFLINE, keys(userId), offlineToken));
+    } catch (DataAccessException e) {
+      throw new ServiceUnavailableException("Presence store unavailable", e);
+    }
   }
 
   /** Runs a script returning {transition flag, earliest live expiry or -1}; returns the flag. */
   @SuppressWarnings("rawtypes")
   private boolean run(Long userId, RedisScript<List> script, String... args) {
     try {
-      List<?> result = redis.execute(script, List.of(connsKey(userId)), (Object[]) args);
+      List<?> result = redis.execute(script, keys(userId), (Object[]) args);
       long earliestExpiry = ((Number) result.get(1)).longValue();
       if (earliestExpiry >= 0) {
         redis.opsForZSet().add(DUE_KEY, String.valueOf(userId), earliestExpiry);
@@ -78,7 +86,9 @@ public class RedisPresenceAdapter implements PresencePort {
     }
   }
 
-  private static String connsKey(Long userId) {
-    return "presence:{" + userId + "}:conns";
+  /** {conns, pending}: every presence script takes both, in this order. */
+  private static List<String> keys(Long userId) {
+    String tag = "presence:{" + userId + "}";
+    return List.of(tag + ":conns", tag + ":pending");
   }
 }

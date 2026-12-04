@@ -1,7 +1,10 @@
--- P4-T10: remove a connection and prune expired ones.
+-- P4-T10: remove a connection and prune expired ones; the last close starts a pending offline.
 --
--- KEYS[1]  conns_key  presence:{userId}:conns, a ZSET of connId -> expiry (epoch ms)
--- ARGV[1]  conn_id    the WebSocket connection id
+-- KEYS[1]  conns_key      presence:{userId}:conns, a ZSET of connId -> expiry (epoch ms)
+-- KEYS[2]  pending_key    presence:{userId}:pending, set to offline_token when went_offline
+-- ARGV[1]  conn_id        the WebSocket connection id
+-- ARGV[2]  offline_token  fresh per close; only the grace timer holding it may confirm offline
+-- ARGV[3]  retention_ms   safety expiry of the pending key if no timer ever confirms it
 --
 -- Returns {went_offline, earliest_expiry_ms}:
 --   went_offline        1 if this call removed the connection and no live one is left, else 0
@@ -9,7 +12,10 @@
 --   earliest_expiry_ms  the soonest expiry among the user's live connections, or -1 when none
 
 local conns_key = KEYS[1]
+local pending_key = KEYS[2]
 local conn_id = ARGV[1]
+local offline_token = ARGV[2]
+local retention_ms = tonumber(ARGV[3])
 
 -- Valkey's clock, not the caller's: every node scores against the same time.
 local function now_millis()
@@ -38,4 +44,8 @@ local earliest = earliest_expiry(conns_key)
 
 -- 0/1, not a boolean: Lua false reaches the caller as nil.
 local went_offline = (removed == 1 and earliest == -1) and 1 or 0
+if went_offline == 1 then
+  -- Same atomic step as the ZREM: a reconnect can't slip in between and miss the token.
+  redis.call('SET', pending_key, offline_token, 'PX', retention_ms)
+end
 return {went_offline, earliest}

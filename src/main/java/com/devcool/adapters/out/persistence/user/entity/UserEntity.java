@@ -51,6 +51,9 @@ public class UserEntity {
   @Column(name = "LAST_LOGIN_TIME")
   private Instant lastLoginTime;
 
+  @Column(name = "LAST_SEEN_AT")
+  private Instant lastSeenAt;
+
   @Column(name = "TOKEN_VERSION")
   private Integer tokenVersion = 1;
 

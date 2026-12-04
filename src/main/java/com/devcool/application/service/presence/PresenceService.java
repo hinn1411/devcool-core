@@ -10,6 +10,7 @@ import com.devcool.domain.user.port.out.UserPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -33,6 +34,9 @@ public class PresenceService implements PresenceUseCase {
   /** Presence is pushed only to channels this small; bigger ones pull (03 §7). */
   static final int PUSH_MAX_MEMBERS = 50;
 
+  /** A last close waits this long before offline, so a reload or network blip stays silent. */
+  static final Duration OFFLINE_GRACE = Duration.ofSeconds(10);
+
   private final PresencePort presencePort;
   private final MemberPort memberPort;
   private final ChannelEventPublisher eventPublisher;
@@ -51,12 +55,44 @@ public class PresenceService implements PresenceUseCase {
     touch(userId, connectionId);
   }
 
+  /**
+   * A last close starts the grace with a fresh token stored in Valkey. Only the timer holding the
+   * current token may confirm offline, so a stale timer (reconnect and close elsewhere since) does
+   * nothing.
+   */
   @Override
   public void disconnected(Long userId, String connectionId) {
+    Instant closedAt = clock.instant();
+    String offlineToken = UUID.randomUUID().toString();
     try {
-      presencePort.removeConnection(userId, connectionId, UUID.randomUUID().toString());
+      if (presencePort.removeConnection(userId, connectionId, offlineToken)) {
+        delayedTasks.schedule(OFFLINE_GRACE, () -> graceExpired(userId, offlineToken, closedAt));
+      }
     } catch (RuntimeException ex) {
       log.warn("Presence of user {} not updated on close of {}", userId, connectionId, ex);
+    }
+  }
+
+  private void graceExpired(Long userId, String offlineToken, Instant lastSeen) {
+    try {
+      if (!presencePort.confirmOffline(userId, offlineToken)) {
+        return;
+      }
+      persistLastSeen(userId, lastSeen);
+      for (Long channelId : memberPort.findSmallChannelIdsOfUser(userId, PUSH_MAX_MEMBERS)) {
+        eventPublisher.publishAfterCommit(PresenceEvent.offline(channelId, userId, lastSeen), null);
+      }
+    } catch (RuntimeException ex) {
+      log.warn("Offline of user {} not published", userId, ex);
+    }
+  }
+
+  /** The token is already spent, so a failed write must not also cost the offline push. */
+  private void persistLastSeen(Long userId, Instant lastSeen) {
+    try {
+      transactions.executeWithoutResult(status -> userPort.updateLastSeen(userId, lastSeen));
+    } catch (RuntimeException ex) {
+      log.warn("last_seen_at of user {} not saved", userId, ex);
     }
   }
 

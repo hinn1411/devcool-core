@@ -72,7 +72,7 @@ public class UserAdapter implements UserPort {
 
   @Override
   public boolean updateLastSeen(Long id, Instant lastSeenAt) {
-    throw new UnsupportedOperationException();
+    return repo.updateLastSeenAt(id, lastSeenAt) > 0;
   }
 
   @Override
