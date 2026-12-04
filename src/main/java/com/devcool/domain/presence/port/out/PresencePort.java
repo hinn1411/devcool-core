@@ -2,18 +2,25 @@ package com.devcool.domain.presence.port.out;
 
 import java.time.Duration;
 
-/**
- * Live WebSocket connections per user, shared by every node (03 §7, P4-T10). A connection is live
- * until its expiry; expired ones don't count. Each call is atomic per user across nodes.
- */
+/** Per-user live connections shared by every node (03 §7). */
 public interface PresencePort {
 
   /**
-   * Adds the connection, or pushes its expiry to now + {@code ttl}. True when the user had no live
-   * connection before this call (the offline → online transition).
+   * Adds the connection, or pushes its expiry to now + ttl, and cancels a pending offline. True
+   * when the user had no live connection and no pending offline before this call.
    */
   boolean touchConnection(Long userId, String connectionId, Duration ttl);
 
-  /** Removes the connection. True when this call removed it and the user has no live one left. */
-  boolean removeConnection(Long userId, String connectionId);
+  /**
+   * Removes the connection. True when this call removed it and the user has no live one left; then
+   * {@code offlineToken} becomes the user's pending offline, in the same atomic step.
+   */
+  boolean removeConnection(Long userId, String connectionId, String offlineToken);
+
+  /**
+   * Clears the pending offline if it still holds {@code offlineToken} and the user has no live
+   * connection. True only then, so a stale timer (a reconnect and a later close happened since)
+   * does nothing.
+   */
+  boolean confirmOffline(Long userId, String offlineToken);
 }

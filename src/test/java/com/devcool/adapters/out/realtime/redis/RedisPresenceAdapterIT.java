@@ -19,7 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
-/** P4-T10 slice A: Done when #2 (adapter half) and #5 against real Valkey. */
+/** P4-T10 slices A and C: Done when #2 (adapter half), #3/#4 (token fencing), #5 on real Valkey. */
 class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   private static final Duration TTL = Duration.ofSeconds(60);
@@ -53,13 +53,13 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     presence.touchConnection(userId, "a", TTL);
     presence.touchConnection(userId, "b", TTL);
 
-    assertThat(presence.removeConnection(userId, "a")).isFalse();
-    assertThat(presence.removeConnection(userId, "b")).isTrue();
+    assertThat(presence.removeConnection(userId, "a", "t")).isFalse();
+    assertThat(presence.removeConnection(userId, "b", "t")).isTrue();
   }
 
   @Test
   void removingAnUnknownConnectionIsNotATransition() {
-    assertThat(presence.removeConnection(userId, "never-touched")).isFalse();
+    assertThat(presence.removeConnection(userId, "never-touched", "t")).isFalse();
   }
 
   @Test
@@ -68,7 +68,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
       presence.touchConnection(userId, "c" + i, TTL);
     }
 
-    List<Boolean> results = concurrently(i -> presence.removeConnection(userId, "c" + i));
+    List<Boolean> results = concurrently(i -> presence.removeConnection(userId, "c" + i, "t" + i));
 
     assertThat(results).filteredOn(Boolean::booleanValue).hasSize(1);
     assertThat(redis.opsForZSet().zCard(conns)).isZero();
@@ -94,7 +94,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     assertThat(redis.opsForZSet().score(conns, "dead")).isNull();
 
     redis.opsForZSet().add(conns, "dead", valkeyNowMillis() - 1_000);
-    assertThat(presence.removeConnection(userId, "a")).as("only a dead conn left").isTrue();
+    assertThat(presence.removeConnection(userId, "a", "t")).as("only a dead conn left").isTrue();
     assertThat(redis.opsForZSet().zCard(conns)).isZero();
   }
 
@@ -106,11 +106,70 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
     assertThat(due()).isEqualTo(redis.opsForZSet().score(conns, "a"));
 
-    presence.removeConnection(userId, "a");
+    presence.removeConnection(userId, "a", "t");
     assertThat(due()).isEqualTo(redis.opsForZSet().score(conns, "b"));
 
-    presence.removeConnection(userId, "b");
+    presence.removeConnection(userId, "b", "t");
     assertThat(due()).as("kept for the P4-T11 sweeper when the user goes empty").isNotNull();
+  }
+
+  // ---- slice C: pending offline (#3, #4) ----
+
+  @Test
+  void lastCloseLeavesAPendingOfflineThatConfirmsOnce() {
+    presence.touchConnection(userId, "a", TTL);
+    assertThat(presence.removeConnection(userId, "a", "t1")).isTrue();
+
+    assertThat(presence.confirmOffline(userId, "t1")).isTrue();
+    assertThat(presence.confirmOffline(userId, "t1")).as("called twice -> one effect").isFalse();
+  }
+
+  @Test
+  void reconnectWithinGraceIsNotOnlineAndCancelsThePendingOffline() {
+    presence.touchConnection(userId, "a", TTL);
+    presence.removeConnection(userId, "a", "t1");
+
+    assertThat(presence.touchConnection(userId, "b", TTL))
+        .as("resume is not a new online")
+        .isFalse();
+    assertThat(presence.confirmOffline(userId, "t1")).isFalse();
+  }
+
+  @Test
+  void staleTokenIsFencedAfterReconnectAndCloseOnAnotherNode() {
+    presence.touchConnection(userId, "n1", TTL);
+    assertThat(presence.removeConnection(userId, "n1", "t1")).isTrue();
+    assertThat(presence.touchConnection(userId, "n2", TTL)).isFalse();
+    assertThat(presence.removeConnection(userId, "n2", "t2")).isTrue();
+
+    assertThat(presence.confirmOffline(userId, "t1")).as("n1's timer is stale").isFalse();
+    assertThat(presence.confirmOffline(userId, "t2")).isTrue();
+  }
+
+  @Test
+  void touchAfterConfirmedOfflineIsOnlineAgain() {
+    presence.touchConnection(userId, "a", TTL);
+    presence.removeConnection(userId, "a", "t1");
+    presence.confirmOffline(userId, "t1");
+
+    assertThat(presence.touchConnection(userId, "b", TTL)).isTrue();
+  }
+
+  @Test
+  void closingOneOfTwoLeavesNoPendingOffline() {
+    presence.touchConnection(userId, "a", TTL);
+    presence.touchConnection(userId, "b", TTL);
+    presence.removeConnection(userId, "a", "t1");
+
+    assertThat(presence.confirmOffline(userId, "t1")).isFalse();
+  }
+
+  @Test
+  void pendingOfflineHasASafetyExpiry() {
+    presence.touchConnection(userId, "a", TTL);
+    presence.removeConnection(userId, "a", "t1");
+
+    assertThat(redis.getExpire("presence:{" + userId + "}:pending")).isPositive();
   }
 
   private Double due() {

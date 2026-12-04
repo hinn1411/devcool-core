@@ -1,10 +1,14 @@
 package com.devcool.application.service.presence;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -13,27 +17,54 @@ import com.devcool.application.service.chat.ChannelEventPublisher;
 import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.common.ServiceUnavailableException;
 import com.devcool.domain.member.port.out.MemberPort;
+import com.devcool.domain.presence.port.out.DelayedTaskPort;
 import com.devcool.domain.presence.port.out.PresencePort;
+import com.devcool.domain.user.port.out.UserPort;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 
-/** P4-T10 slice B: Done when #1, #2, #5 (service half) and #7. */
+/** P4-T10 slices B and C: Done when #1, #2, #3, #4 and #5 (service half), #7. */
 @ExtendWith(MockitoExtension.class)
 class PresenceServiceTest {
 
   private static final Long USER = 7L;
   private static final String CONN = "conn-1";
   private static final Duration TTL = Duration.ofSeconds(60);
+  private static final Duration GRACE = Duration.ofSeconds(10);
+  private static final Instant CLOSED_AT = Instant.parse("2026-12-04T10:00:00Z");
 
   @Mock private PresencePort presencePort;
   @Mock private MemberPort memberPort;
   @Mock private ChannelEventPublisher eventPublisher;
-  @InjectMocks private PresenceService service;
+  @Mock private UserPort userPort;
+
+  private final ManualTimers timers = new ManualTimers();
+  private final TrackingTransactions transactions = new TrackingTransactions();
+  private final MovableClock clock = new MovableClock(CLOSED_AT);
+  private PresenceService service;
+
+  @BeforeEach
+  void setUp() {
+    service =
+        new PresenceService(
+            presencePort, memberPort, eventPublisher, userPort, timers, transactions, clock);
+  }
 
   // ---- #1 online push to small channels ----
 
@@ -60,13 +91,90 @@ class PresenceServiceTest {
   }
 
   @Test
-  void disconnected_oneOfTwo_publishesNothing() {
-    when(presencePort.removeConnection(USER, CONN)).thenReturn(false);
+  void disconnected_oneOfTwo_publishesNothingAndStartsNoGrace() {
+    when(presencePort.removeConnection(eq(USER), eq(CONN), anyString())).thenReturn(false);
 
     service.disconnected(USER, CONN);
 
-    verify(presencePort).removeConnection(USER, CONN);
+    assertThat(timers.delays).isEmpty();
     verifyNoInteractions(memberPort, eventPublisher);
+  }
+
+  // ---- #3 last close + 10 s grace ----
+
+  @Test
+  void disconnected_lastConnection_startsTenSecondGraceAndPublishesNothingYet() {
+    when(presencePort.removeConnection(eq(USER), eq(CONN), anyString())).thenReturn(true);
+
+    service.disconnected(USER, CONN);
+
+    assertThat(timers.delays).containsExactly(GRACE);
+    verifyNoInteractions(eventPublisher, userPort);
+  }
+
+  @Test
+  void graceExpired_persistsLastSeenAtCloseAndPublishesOfflineOnce() {
+    String token = closeLastConnection();
+    when(presencePort.confirmOffline(USER, token)).thenReturn(true);
+    when(memberPort.findSmallChannelIdsOfUser(USER, 50)).thenReturn(List.of(42L, 43L));
+    AtomicBoolean writtenInTransaction = new AtomicBoolean();
+    when(userPort.updateLastSeen(USER, CLOSED_AT))
+        .thenAnswer(
+            inv -> {
+              writtenInTransaction.set(transactions.active);
+              return true;
+            });
+
+    clock.advance(GRACE);
+    timers.fireAll();
+
+    verify(userPort, times(1)).updateLastSeen(USER, CLOSED_AT);
+    assertThat(writtenInTransaction).as("@Modifying update needs a transaction").isTrue();
+    verify(eventPublisher, times(1))
+        .publishAfterCommit(PresenceEvent.offline(42L, USER, CLOSED_AT), null);
+    verify(eventPublisher, times(1))
+        .publishAfterCommit(PresenceEvent.offline(43L, USER, CLOSED_AT), null);
+  }
+
+  @Test
+  void reconnectWithinGrace_publishesNothing() {
+    String token = closeLastConnection();
+    when(presencePort.touchConnection(USER, "conn-2", TTL)).thenReturn(false); // cancels pending
+    when(presencePort.confirmOffline(USER, token)).thenReturn(false);
+
+    service.connected(USER, "conn-2");
+    timers.fireAll();
+
+    verifyNoInteractions(eventPublisher, userPort);
+  }
+
+  // ---- #4 token fencing ----
+
+  @Test
+  void eachLastClose_firesItsOwnFreshToken() {
+    when(presencePort.removeConnection(eq(USER), anyString(), anyString())).thenReturn(true);
+
+    service.disconnected(USER, "n1");
+    service.disconnected(USER, "n2");
+    timers.fireAll();
+
+    ArgumentCaptor<String> removed = ArgumentCaptor.forClass(String.class);
+    verify(presencePort, times(2)).removeConnection(eq(USER), anyString(), removed.capture());
+    ArgumentCaptor<String> confirmed = ArgumentCaptor.forClass(String.class);
+    verify(presencePort, times(2)).confirmOffline(eq(USER), confirmed.capture());
+    assertThat(removed.getAllValues()).doesNotHaveDuplicates();
+    assertThat(confirmed.getAllValues()).isEqualTo(removed.getAllValues());
+  }
+
+  @Test
+  void graceExpired_staleToken_publishesNothing() {
+    String token = closeLastConnection();
+    when(presencePort.confirmOffline(USER, token)).thenReturn(false);
+
+    timers.fireAll();
+
+    verify(userPort, never()).updateLastSeen(anyLong(), any());
+    verifyNoInteractions(eventPublisher);
   }
 
   // ---- #5 heartbeat ----
@@ -89,7 +197,7 @@ class PresenceServiceTest {
     verify(eventPublisher).publishAfterCommit(PresenceEvent.online(42L, USER), CONN);
   }
 
-  // ---- #7 Valkey down: degrade, never throw ----
+  // ---- #7 Valkey or DB down: degrade, never throw ----
 
   @Test
   void connected_valkeyDown_doesNotThrow() {
@@ -109,11 +217,33 @@ class PresenceServiceTest {
   }
 
   @Test
-  void disconnected_valkeyDown_doesNotThrow() {
-    when(presencePort.removeConnection(anyLong(), anyString()))
+  void disconnected_valkeyDown_doesNotThrowAndStartsNoGrace() {
+    when(presencePort.removeConnection(anyLong(), anyString(), anyString()))
         .thenThrow(new ServiceUnavailableException("down", null));
 
     assertThatCode(() -> service.disconnected(USER, CONN)).doesNotThrowAnyException();
+    assertThat(timers.delays).isEmpty();
+  }
+
+  @Test
+  void graceExpired_valkeyDown_doesNotThrow() {
+    String token = closeLastConnection();
+    when(presencePort.confirmOffline(USER, token))
+        .thenThrow(new ServiceUnavailableException("down", null));
+
+    assertThatCode(timers::fireAll).doesNotThrowAnyException();
+    verifyNoInteractions(eventPublisher);
+  }
+
+  @Test
+  void graceExpired_lastSeenWriteFails_stillPublishesOffline() {
+    String token = closeLastConnection();
+    when(presencePort.confirmOffline(USER, token)).thenReturn(true);
+    when(memberPort.findSmallChannelIdsOfUser(USER, 50)).thenReturn(List.of(42L));
+    when(userPort.updateLastSeen(anyLong(), any())).thenThrow(new IllegalStateException("db"));
+
+    assertThatCode(timers::fireAll).doesNotThrowAnyException();
+    verify(eventPublisher).publishAfterCommit(PresenceEvent.offline(42L, USER, CLOSED_AT), null);
   }
 
   @Test
@@ -124,5 +254,74 @@ class PresenceServiceTest {
 
     assertThatCode(() -> service.connected(USER, CONN)).doesNotThrowAnyException();
     verifyNoInteractions(eventPublisher);
+  }
+
+  /** Closes the user's last connection and returns the offline token the service chose. */
+  private String closeLastConnection() {
+    when(presencePort.removeConnection(eq(USER), eq(CONN), anyString())).thenReturn(true);
+    service.disconnected(USER, CONN);
+    ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
+    verify(presencePort).removeConnection(eq(USER), eq(CONN), token.capture());
+    return token.getValue();
+  }
+
+  /** Records timers; the test fires them, so nothing waits on a real clock. */
+  private static final class ManualTimers implements DelayedTaskPort {
+    final List<Duration> delays = new ArrayList<>();
+    private final List<Runnable> tasks = new ArrayList<>();
+
+    @Override
+    public void schedule(Duration delay, Runnable task) {
+      delays.add(delay);
+      tasks.add(task);
+    }
+
+    void fireAll() {
+      List<Runnable> due = List.copyOf(tasks);
+      tasks.clear();
+      due.forEach(Runnable::run);
+    }
+  }
+
+  private static final class TrackingTransactions implements TransactionOperations {
+    boolean active;
+
+    @Override
+    public <T> T execute(TransactionCallback<T> action) {
+      TransactionStatus status = new SimpleTransactionStatus();
+      active = true;
+      try {
+        return action.doInTransaction(status);
+      } finally {
+        active = false;
+      }
+    }
+  }
+
+  private static final class MovableClock extends Clock {
+    private Instant now;
+
+    MovableClock(Instant now) {
+      this.now = now;
+    }
+
+    void advance(Duration by) {
+      now = now.plus(by);
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
   }
 }

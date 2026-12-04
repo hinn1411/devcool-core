@@ -29,7 +29,13 @@ class RedisPresenceAdapterTest {
 
   @Test
   void removeMapsAnOutageToServiceUnavailable() {
-    assertThatThrownBy(() -> adapter.removeConnection(7L, "c"))
+    assertThatThrownBy(() -> adapter.removeConnection(7L, "c", "t"))
+        .isInstanceOf(ServiceUnavailableException.class);
+  }
+
+  @Test
+  void confirmOfflineMapsAnOutageToServiceUnavailable() {
+    assertThatThrownBy(() -> adapter.confirmOffline(7L, "t"))
         .isInstanceOf(ServiceUnavailableException.class);
   }
 }

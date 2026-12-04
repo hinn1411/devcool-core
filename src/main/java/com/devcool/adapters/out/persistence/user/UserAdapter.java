@@ -71,6 +71,11 @@ public class UserAdapter implements UserPort {
   }
 
   @Override
+  public boolean updateLastSeen(Long id, Instant lastSeenAt) {
+    throw new UnsupportedOperationException();
+  }
+
+  @Override
   public boolean remove(Long id) {
     return false;
   }

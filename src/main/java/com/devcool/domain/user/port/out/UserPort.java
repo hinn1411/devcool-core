@@ -27,6 +27,9 @@ public interface UserPort {
   // writes only LAST_LOGIN_TIME; returns false if no such user
   boolean updateLoginTime(Long id, Instant loginTime);
 
+  // writes only LAST_SEEN_AT; returns false if no such user
+  boolean updateLastSeen(Long id, Instant lastSeenAt);
+
   boolean remove(Long id);
 
   Set<Long> findExistingUserIds(Set<Long> userIds);

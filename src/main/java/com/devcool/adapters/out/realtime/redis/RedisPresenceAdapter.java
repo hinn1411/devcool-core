@@ -54,8 +54,13 @@ public class RedisPresenceAdapter implements PresencePort {
   }
 
   @Override
-  public boolean removeConnection(Long userId, String connectionId) {
+  public boolean removeConnection(Long userId, String connectionId, String offlineToken) {
     return run(userId, REMOVE, connectionId);
+  }
+
+  @Override
+  public boolean confirmOffline(Long userId, String offlineToken) {
+    throw new UnsupportedOperationException();
   }
 
   /** Runs a script returning {transition flag, earliest live expiry or -1}; returns the flag. */
