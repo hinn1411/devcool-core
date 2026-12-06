@@ -40,6 +40,7 @@ import com.devcool.domain.chat.port.in.command.SendMessageCommand;
 import com.devcool.domain.chat.port.in.command.SubscribeCommand;
 import com.devcool.domain.chat.port.in.command.UnsubscribeCommand;
 import com.devcool.domain.common.ForbiddenException;
+import com.devcool.domain.presence.port.in.PresenceUseCase;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -78,6 +79,7 @@ class ChatHandlerTest {
   @Mock private ChannelSubscriptionUseCase subscriptions;
   @Mock private SendMessageUseCase sendMessageUseCase;
   @Mock private WebSocketSession session;
+  @Mock private PresenceUseCase presence;
 
   private ChatHandler handler;
 
@@ -119,6 +121,15 @@ class ChatHandlerTest {
 
     verify(wrapped).sendMessage(any(TextMessage.class));
     verify(session, never()).sendMessage(any());
+  }
+
+  /** P4-T10 #5: v1 clients keep their presence too, until P4-T17 removes v1. */
+  @Test
+  void legacyPing_refreshesPresenceOfThisConnection() throws Exception {
+    handler.handleTextMessage(
+        session, new TextMessage("{\"action\":\"PING\",\"clientMsgId\":\"r-9\"}"));
+
+    verify(presence).heartbeat(7L, "conn-1");
   }
 
   @Test
@@ -420,7 +431,7 @@ class ChatHandlerTest {
         connections,
         writer,
         List.of(
-            new PingAction(writer),
+            new PingAction(writer, presence),
             new SubscribeAction(writer, subscriptions),
             new UnsubscribeAction(writer, subscriptions),
             new SendMessageAction(writer, sendMessageUseCase)),

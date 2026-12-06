@@ -36,6 +36,10 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
   int updateLastLoginTime(@Param("id") Long id, @Param("loginTime") Instant loginTime);
 
   @Modifying
+  @Query("UPDATE UserEntity u SET u.lastSeenAt = :lastSeenAt WHERE u.id = :id")
+  int updateLastSeenAt(@Param("id") Long id, @Param("lastSeenAt") Instant lastSeenAt);
+
+  @Modifying
   @Query("UPDATE UserEntity u SET u.password = :passwordHash WHERE u.id = :id")
   int updatePassword(@Param("id") Long id, @Param("passwordHash") String passwordHash);
 

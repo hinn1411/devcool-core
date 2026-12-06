@@ -71,6 +71,11 @@ public class UserAdapter implements UserPort {
   }
 
   @Override
+  public boolean updateLastSeen(Long id, Instant lastSeenAt) {
+    return repo.updateLastSeenAt(id, lastSeenAt) > 0;
+  }
+
+  @Override
   public boolean remove(Long id) {
     return false;
   }

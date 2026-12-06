@@ -11,6 +11,7 @@ import com.devcool.domain.auth.port.out.TokenIssuerPort;
 import com.devcool.domain.channel.model.enums.BoundaryType;
 import com.devcool.domain.channel.model.enums.ChannelType;
 import com.devcool.domain.user.port.out.UserPort;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import java.io.BufferedReader;
@@ -72,10 +73,15 @@ public abstract class AbstractWsIT {
 
   protected record Account(Long id, String accessToken) {}
 
-  /** Test-side WS connection; frames land in {@code inbox}, the close in {@code closed}. */
+  /**
+   * Test-side WS connection; frames land in {@code inbox}, the close in {@code closed}. {@code
+   * PRESENCE} pushes (P4-T10) go to {@code presence} instead: any connect announces online, so
+   * tests that read "the next frame" would otherwise race them.
+   */
   protected record Client(
       WebSocketSession session,
       BlockingQueue<String> inbox,
+      BlockingQueue<String> presence,
       CompletableFuture<CloseStatus> closed) {}
 
   @AfterEach
@@ -96,6 +102,7 @@ public abstract class AbstractWsIT {
 
   protected Client connectWithTicket(String ticket) throws Exception {
     BlockingQueue<String> inbox = new LinkedBlockingQueue<>();
+    BlockingQueue<String> presence = new LinkedBlockingQueue<>();
     CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
     WebSocketSession session =
         new StandardWebSocketClient()
@@ -103,7 +110,8 @@ public abstract class AbstractWsIT {
                 new TextWebSocketHandler() {
                   @Override
                   protected void handleTextMessage(WebSocketSession s, TextMessage message) {
-                    inbox.add(message.getPayload());
+                    String payload = message.getPayload();
+                    (isPresence(payload) ? presence : inbox).add(payload);
                   }
 
                   @Override
@@ -115,7 +123,7 @@ public abstract class AbstractWsIT {
                 URI.create("ws://localhost:" + port + "/ws?ticket=" + ticket))
             .get(TIMEOUT.toSeconds(), SECONDS);
     openSessions.add(session);
-    return new Client(session, inbox, closed);
+    return new Client(session, inbox, presence, closed);
   }
 
   protected String issueTicket(Account account) throws Exception {
@@ -205,6 +213,14 @@ public abstract class AbstractWsIT {
 
   private static void assertAck(String frame, String reqId) {
     assertThat(frame).contains("\"type\":\"ACK\"").contains("\"reqId\":\"" + reqId + "\"");
+  }
+
+  private boolean isPresence(String frame) {
+    try {
+      return "PRESENCE".equals(json.readTree(frame).path("type").asText());
+    } catch (JsonProcessingException e) {
+      return false; // not JSON: let the test see it
+    }
   }
 
   protected static String awaitFrame(Client client) throws InterruptedException {

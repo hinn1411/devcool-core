@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.devcool.domain.chat.model.MessageDeletedEvent;
 import com.devcool.domain.chat.model.MessageEvent;
 import com.devcool.domain.chat.model.MessageUpdatedEvent;
+import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.chat.model.ReactionEvent;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
@@ -32,7 +33,9 @@ class BackplaneEnvelopeCodecTest {
         sampleUpdated(),
         new MessageDeletedEvent(42L, 500L, 9L, AT),
         new ReactionEvent(42L, 500L, "👍", 7L, true),
-        new ReadReceiptEvent(42L, 7L, 9L));
+        new ReadReceiptEvent(42L, 7L, 9L),
+        PresenceEvent.online(42L, 7L),
+        PresenceEvent.offline(42L, 7L, AT));
   }
 
   @ParameterizedTest
@@ -56,7 +59,7 @@ class BackplaneEnvelopeCodecTest {
     String fromANewerNode =
         """
         {"v":1,"originNodeId":"node-b","originConnectionId":"c-1",
-         "type":"PresenceEvent","event":{"channelId":42}}
+         "type":"FutureEvent","event":{"channelId":42}}
         """;
 
     assertThat(codec.decode(fromANewerNode)).isEmpty();

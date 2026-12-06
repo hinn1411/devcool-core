@@ -23,6 +23,7 @@ public class User {
   private Role role;
   private UserStatus status;
   private Instant lastLoginTime;
+  private Instant lastSeenAt; // when the user's last connection closed (P4-T10)
   private Integer tokenVersion;
 
   // constructors, getters, behavior methods…

@@ -507,7 +507,7 @@ The key refactor is the same for all three: move the fan-out loop out of `SendMe
 
 - **Done (P4-T07):** `ChannelEventPublisher` calls `RealtimeBackplanePort.publish(event, originConnectionId)`. The loop over connections moved into `DeliverToLocalConnectionsService`, which re-checks membership with one query and writes through `LocalEmitterPort`. **Done (P4-T08):** `RedisBackplaneAdapter` delivers locally on the channel's lane, PUBLISHes to `chat:ch:{id}`, and its listener hands remote events to the same lane.
 - The payload carries `originConnectionId` (so the sender's own connection is still skipped) and the `messageId`/`seq` that `MessageEvent` already has (so clients can dedupe and order).
-- `unsubscribeUser` (remove/leave) must reach every node too: ADR-0006's cross-node `chat:user:{id}` "removed" event (deferred to P4-T10; T07's re-check covers it meanwhile).
+- `unsubscribeUser` (remove/leave) must reach every node too: ADR-0006's cross-node `chat:user:{id}` "removed" event (deferred to P4-T16, since it is about membership, not presence; T07's re-check covers it meanwhile).
 - At-most-once is acceptable **because** of §4: the database is the source of truth, and a client that reconnects catches up over the cursor endpoint.
 
 ### Later, only if the trigger in §8 appears
