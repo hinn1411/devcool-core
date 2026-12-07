@@ -2,7 +2,9 @@ package com.devcool.application.service.presence;
 
 import com.devcool.application.service.chat.ChannelEventPublisher;
 import com.devcool.domain.chat.model.PresenceEvent;
+import com.devcool.domain.common.port.out.JobLockPort;
 import com.devcool.domain.member.port.out.MemberPort;
+import com.devcool.domain.presence.port.in.PresenceSweepUseCase;
 import com.devcool.domain.presence.port.in.PresenceUseCase;
 import com.devcool.domain.presence.port.out.DelayedTaskPort;
 import com.devcool.domain.presence.port.out.PresencePort;
@@ -25,7 +27,7 @@ import org.springframework.transaction.support.TransactionOperations;
 @SuppressFBWarnings(
     value = "EI_EXPOSE_REP2",
     justification = "Spring injects shared singleton beans; they are not owned state")
-public class PresenceService implements PresenceUseCase {
+public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
 
   private static final Logger log = LoggerFactory.getLogger(PresenceService.class);
 
@@ -45,6 +47,7 @@ public class PresenceService implements PresenceUseCase {
   private final DelayedTaskPort delayedTasks;
   private final TransactionOperations transactions;
   private final Clock clock;
+  private final JobLockPort jobLock;
 
   @Override
   public void connected(Long userId, String connectionId) {
@@ -68,6 +71,11 @@ public class PresenceService implements PresenceUseCase {
     } catch (RuntimeException ex) {
       log.warn("Presence of user {} not updated on close of {}", userId, connectionId, ex);
     }
+  }
+
+  @Override
+  public void sweep() {
+    throw new UnsupportedOperationException();
   }
 
   /** Never throws: an outage only makes presence stale (03 §11). */

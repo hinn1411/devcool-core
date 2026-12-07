@@ -1,6 +1,8 @@
 package com.devcool.adapters.out.realtime.redis;
 
 import com.devcool.domain.common.ServiceUnavailableException;
+import com.devcool.domain.presence.model.DueUser;
+import com.devcool.domain.presence.model.SweepResult;
 import com.devcool.domain.presence.port.out.PresencePort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Duration;
@@ -107,6 +109,16 @@ public class RedisPresenceAdapter implements PresencePort {
     } catch (RuntimeException e) {
       throw new ServiceUnavailableException("Presence store unavailable", e);
     }
+  }
+
+  @Override
+  public List<DueUser> findDue(int limit) {
+    throw new UnsupportedOperationException();
+  }
+
+  @Override
+  public SweepResult sweep(DueUser user, Duration staleAfter) {
+    throw new UnsupportedOperationException();
   }
 
   /** Runs a script returning {transition flag, earliest expiry or -1}; returns the flag. */

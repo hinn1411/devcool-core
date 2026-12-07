@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import com.devcool.application.service.chat.ChannelEventPublisher;
 import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.common.ServiceUnavailableException;
+import com.devcool.domain.common.port.out.JobLockPort;
 import com.devcool.domain.member.port.out.MemberPort;
 import com.devcool.domain.presence.port.out.DelayedTaskPort;
 import com.devcool.domain.presence.port.out.PresencePort;
@@ -53,6 +54,7 @@ class PresenceServiceTest {
   @Mock private MemberPort memberPort;
   @Mock private ChannelEventPublisher eventPublisher;
   @Mock private UserPort userPort;
+  @Mock private JobLockPort jobLock;
 
   private final ManualTimers timers = new ManualTimers();
   private final TrackingTransactions transactions = new TrackingTransactions();
@@ -63,7 +65,14 @@ class PresenceServiceTest {
   void setUp() {
     service =
         new PresenceService(
-            presencePort, memberPort, eventPublisher, userPort, timers, transactions, clock);
+            presencePort,
+            memberPort,
+            eventPublisher,
+            userPort,
+            timers,
+            transactions,
+            clock,
+            jobLock);
   }
 
   // ---- #1 online push to small channels ----

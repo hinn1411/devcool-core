@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.devcool.domain.common.ServiceUnavailableException;
+import com.devcool.domain.presence.model.DueUser;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,17 @@ class RedisPresenceAdapterTest {
   @Test
   void findOnlineMapsAnOutageToServiceUnavailable() {
     assertThatThrownBy(() -> adapter.findOnline(List.of(7L)))
+        .isInstanceOf(ServiceUnavailableException.class);
+  }
+
+  @Test
+  void findDueMapsAnOutageToServiceUnavailable() {
+    assertThatThrownBy(() -> adapter.findDue(100)).isInstanceOf(ServiceUnavailableException.class);
+  }
+
+  @Test
+  void sweepMapsAnOutageToServiceUnavailable() {
+    assertThatThrownBy(() -> adapter.sweep(new DueUser(7L, 1L), Duration.ofSeconds(30)))
         .isInstanceOf(ServiceUnavailableException.class);
   }
 
