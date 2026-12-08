@@ -1,12 +1,13 @@
 -- Remove a connection; the last live one starts a pending offline (same atomic step).
 -- KEYS[1] conns_key      ZSET connId -> expiry ms
--- KEYS[2] pending_key    set to offline_token when went_offline
+-- KEYS[2] pending_key    set to "<offline_token>:<now ms>" when went_offline
 -- KEYS[3] closed_key     ZSET of recently closed connIds
 -- ARGV[1] conn_id
 -- ARGV[2] offline_token  fresh per close
 -- ARGV[3] retention_ms   safety expiry of pending_key
 -- ARGV[4] closed_ms      how long a closed conn_id is remembered
--- Returns {went_offline 0/1, earliest_expiry_ms or -1}; an unknown conn is never went_offline
+-- Returns {went_offline 0/1, next due ms or -1}: now if went_offline, else the earliest expiry.
+-- An unknown conn is never went_offline
 
 local conns_key = KEYS[1]
 local pending_key = KEYS[2]
@@ -43,6 +44,7 @@ local earliest = earliest_expiry(conns_key)
 
 local went_offline = (removed == 1 and earliest == -1) and 1 or 0
 if went_offline == 1 then
-  redis.call('SET', pending_key, offline_token, 'PX', retention_ms)
+  redis.call('SET', pending_key, offline_token .. ':' .. now, 'PX', retention_ms)
+  return {1, now}
 end
-return {went_offline, earliest}
+return {0, earliest}

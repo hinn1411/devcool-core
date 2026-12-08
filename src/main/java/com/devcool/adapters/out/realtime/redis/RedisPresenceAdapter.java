@@ -1,9 +1,12 @@
 package com.devcool.adapters.out.realtime.redis;
 
 import com.devcool.domain.common.ServiceUnavailableException;
+import com.devcool.domain.presence.model.DueUser;
+import com.devcool.domain.presence.model.SweepResult;
 import com.devcool.domain.presence.port.out.PresencePort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -20,8 +23,8 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
 /**
- * Keys per user share one slot ({@code {u}}): {@code conns}, {@code pending}, {@code closed}.
- * {@code presence:due} is the P4-T11 sweep index, in another slot: written after the script.
+ * Per-user keys share one slot ({@code {u}}). {@code presence:due}, the sweep index, is in another
+ * slot, so it is written after each script.
  */
 @Component
 @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring-injected shared bean")
@@ -33,6 +36,13 @@ public class RedisPresenceAdapter implements PresencePort {
   private static final Duration RETENTION = Duration.ofHours(1);
   private static final Duration CLOSED_MEMORY = Duration.ofMinutes(2);
   private static final Duration PULL_TIMEOUT = Duration.ofSeconds(2);
+
+  /** Mirror presence-sweep.lua. */
+  private static final long SWEEP_EXPIRED = 1;
+
+  private static final long SWEEP_ABANDONED_GRACE = 2;
+
+  private static final long DROP_FROM_INDEX = -1;
 
   @SuppressWarnings("rawtypes")
   private static final RedisScript<List> TOUCH =
@@ -47,6 +57,17 @@ public class RedisPresenceAdapter implements PresencePort {
 
   private static final RedisScript<Long> COUNT_LIVE =
       RedisScript.of(new ClassPathResource("redis/presence-count-live.lua"), Long.class);
+
+  @SuppressWarnings("rawtypes")
+  private static final RedisScript<List> FIND_DUE =
+      RedisScript.of(new ClassPathResource("redis/presence-find-due.lua"), List.class);
+
+  @SuppressWarnings("rawtypes")
+  private static final RedisScript<List> SWEEP =
+      RedisScript.of(new ClassPathResource("redis/presence-sweep.lua"), List.class);
+
+  private static final RedisScript<Long> RELEASE_DUE =
+      RedisScript.of(new ClassPathResource("redis/presence-due-release.lua"), Long.class);
 
   private final StringRedisTemplate redis;
   private final ReactiveStringRedisTemplate reactiveRedis;
@@ -109,6 +130,60 @@ public class RedisPresenceAdapter implements PresencePort {
     }
   }
 
+  @Override
+  public List<DueUser> findDue(int limit) {
+    List<?> rows;
+    try {
+      rows = redis.execute(FIND_DUE, List.of(DUE_KEY), String.valueOf(limit));
+    } catch (DataAccessException e) {
+      throw new ServiceUnavailableException("Presence store unavailable", e);
+    }
+    if (rows == null) {
+      throw new ServiceUnavailableException("Presence due lookup returned no result", null);
+    }
+    return rows.stream()
+        .map(row -> (List<?>) row)
+        .map(
+            row ->
+                new DueUser(Long.valueOf((String) row.get(0)), ((Number) row.get(1)).longValue()))
+        .toList();
+  }
+
+  /** The script decides; the index follows. */
+  @Override
+  public SweepResult sweep(DueUser user, Duration staleAfter) {
+    Long userId = user.userId();
+    List<?> result;
+    try {
+      result =
+          redis.execute(
+              SWEEP,
+              List.of(connsKey(userId), pendingKey(userId)),
+              millis(staleAfter),
+              millis(RETENTION));
+    } catch (DataAccessException e) {
+      throw new ServiceUnavailableException("Presence store unavailable", e);
+    }
+    if (result == null || result.isEmpty()) {
+      throw new ServiceUnavailableException("Presence sweep returned no result", null);
+    }
+    long kind = ((Number) result.get(0)).longValue();
+    long at = ((Number) result.get(1)).longValue();
+    long nextDue = ((Number) result.get(2)).longValue();
+    if (nextDue == DROP_FROM_INDEX) {
+      releaseDue(user);
+    } else { // may overwrite a concurrent touch: costs one early visit, or ≤ staleAfter late
+      indexDue(userId, nextDue);
+    }
+    if (kind == SWEEP_EXPIRED) {
+      return SweepResult.expired(Instant.ofEpochMilli(at));
+    }
+    if (kind == SWEEP_ABANDONED_GRACE) {
+      return SweepResult.abandonedGrace(Instant.ofEpochMilli(at));
+    }
+    return SweepResult.none();
+  }
+
   /** Runs a script returning {transition flag, earliest expiry or -1}; returns the flag. */
   @SuppressWarnings("rawtypes")
   private boolean run(Long userId, RedisScript<List> script, String... args) {
@@ -118,7 +193,7 @@ public class RedisPresenceAdapter implements PresencePort {
     } catch (DataAccessException e) {
       throw new ServiceUnavailableException("Presence store unavailable", e);
     }
-    if (result == null) { // only inside a pipeline/transaction, which presence never opens
+    if (result == null || result.isEmpty()) { // null inside a pipeline/transaction
       throw new ServiceUnavailableException("Presence script returned no result", null);
     }
     long earliestExpiry = ((Number) result.get(1)).longValue();
@@ -134,6 +209,19 @@ public class RedisPresenceAdapter implements PresencePort {
       redis.opsForZSet().add(DUE_KEY, String.valueOf(userId), earliestExpiry);
     } catch (DataAccessException e) {
       log.warn("presence:due not updated for user {}", userId, e);
+    }
+  }
+
+  /** Best effort: a miss only means one more visit. */
+  private void releaseDue(DueUser user) {
+    try {
+      redis.execute(
+          RELEASE_DUE,
+          List.of(DUE_KEY),
+          String.valueOf(user.userId()),
+          String.valueOf(user.dueAtMillis()));
+    } catch (DataAccessException e) {
+      log.warn("presence:due not released for user {}", user.userId(), e);
     }
   }
 

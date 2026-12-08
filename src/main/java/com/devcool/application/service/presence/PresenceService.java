@@ -2,7 +2,11 @@ package com.devcool.application.service.presence;
 
 import com.devcool.application.service.chat.ChannelEventPublisher;
 import com.devcool.domain.chat.model.PresenceEvent;
+import com.devcool.domain.common.port.out.JobLockPort;
 import com.devcool.domain.member.port.out.MemberPort;
+import com.devcool.domain.presence.model.DueUser;
+import com.devcool.domain.presence.model.SweepResult;
+import com.devcool.domain.presence.port.in.PresenceSweepUseCase;
 import com.devcool.domain.presence.port.in.PresenceUseCase;
 import com.devcool.domain.presence.port.out.DelayedTaskPort;
 import com.devcool.domain.presence.port.out.PresencePort;
@@ -11,6 +15,8 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +31,7 @@ import org.springframework.transaction.support.TransactionOperations;
 @SuppressFBWarnings(
     value = "EI_EXPOSE_REP2",
     justification = "Spring injects shared singleton beans; they are not owned state")
-public class PresenceService implements PresenceUseCase {
+public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
 
   private static final Logger log = LoggerFactory.getLogger(PresenceService.class);
 
@@ -38,6 +44,22 @@ public class PresenceService implements PresenceUseCase {
   /** A reload or network blip stays silent. */
   static final Duration OFFLINE_GRACE = Duration.ofSeconds(10);
 
+  /** A pending this old lost its timer with its node. */
+  static final Duration ABANDONED_GRACE_AFTER = OFFLINE_GRACE.plusSeconds(20);
+
+  static final String SWEEP_LOCK = "presence-sweep";
+
+  /** Expiry of a crashed sweeper's lock. */
+  static final Duration SWEEP_LOCK_AT_MOST = Duration.ofSeconds(60);
+
+  /** A fast run still blocks the 15 s interval on other tasks. */
+  static final Duration SWEEP_LOCK_AT_LEAST = Duration.ofSeconds(10);
+
+  /** Well inside the lock's expiry, so no second task joins mid-run. */
+  static final Duration SWEEP_BUDGET = Duration.ofSeconds(30);
+
+  static final int SWEEP_BATCH = 100;
+
   private final PresencePort presencePort;
   private final MemberPort memberPort;
   private final ChannelEventPublisher eventPublisher;
@@ -45,6 +67,7 @@ public class PresenceService implements PresenceUseCase {
   private final DelayedTaskPort delayedTasks;
   private final TransactionOperations transactions;
   private final Clock clock;
+  private final JobLockPort jobLock;
 
   @Override
   public void connected(Long userId, String connectionId) {
@@ -70,6 +93,28 @@ public class PresenceService implements PresenceUseCase {
     }
   }
 
+  /** The lock only saves work: each user's sweep is one atomic script. Never throws. */
+  @Override
+  public void sweep() {
+    Optional<String> token;
+    try {
+      token = jobLock.tryAcquire(SWEEP_LOCK, SWEEP_LOCK_AT_MOST);
+    } catch (RuntimeException ex) {
+      log.warn("Presence sweep skipped: lock unavailable", ex);
+      return;
+    }
+    if (token.isEmpty()) {
+      return;
+    }
+    try {
+      drainDue();
+    } catch (RuntimeException ex) {
+      log.warn("Presence sweep failed", ex);
+    } finally {
+      releaseSweepLock(token.get());
+    }
+  }
+
   /** Never throws: an outage only makes presence stale (03 §11). */
   private void touch(Long userId, String connectionId) {
     try {
@@ -85,13 +130,57 @@ public class PresenceService implements PresenceUseCase {
   private void graceExpired(Long userId, String offlineToken, Instant lastSeen) {
     try {
       if (presencePort.confirmOffline(userId, offlineToken)) {
-        persistLastSeen(userId, lastSeen);
-        pushToSmallChannels(
-            userId, channelId -> PresenceEvent.offline(channelId, userId, lastSeen), null);
+        announceOffline(userId, lastSeen);
       }
     } catch (RuntimeException ex) {
       log.warn("Offline of user {} not published", userId, ex);
     }
+  }
+
+  /** Batches until a short one, the budget runs out, or a batch makes no progress. */
+  private void drainDue() {
+    Instant deadline = clock.instant().plus(SWEEP_BUDGET);
+    List<DueUser> batch;
+    int swept;
+    do {
+      batch = presencePort.findDue(SWEEP_BATCH);
+      swept = 0;
+      for (DueUser user : batch) {
+        if (sweepOne(user)) {
+          swept++;
+        }
+      }
+    } while (batch.size() == SWEEP_BATCH && swept > 0 && clock.instant().isBefore(deadline));
+  }
+
+  /** One user's failure doesn't stop the batch; false if it failed. */
+  private boolean sweepOne(DueUser user) {
+    try {
+      SweepResult result = presencePort.sweep(user, ABANDONED_GRACE_AFTER);
+      switch (result.outcome()) {
+        case EXPIRED -> announceOffline(user.userId(), result.at().minus(CONNECTION_TTL));
+        case ABANDONED_GRACE -> announceOffline(user.userId(), result.at());
+        case NONE -> {}
+      }
+      return true;
+    } catch (RuntimeException ex) {
+      log.warn("Presence sweep of user {} failed", user.userId(), ex);
+      return false;
+    }
+  }
+
+  private void releaseSweepLock(String token) {
+    try {
+      jobLock.release(SWEEP_LOCK, token, SWEEP_LOCK_AT_LEAST);
+    } catch (RuntimeException ex) {
+      log.warn("Presence sweep lock not released; it expires on its own", ex);
+    }
+  }
+
+  private void announceOffline(Long userId, Instant lastSeen) {
+    persistLastSeen(userId, lastSeen);
+    pushToSmallChannels(
+        userId, channelId -> PresenceEvent.offline(channelId, userId, lastSeen), null);
   }
 
   /** The token is spent: a failed write must not also cost the offline push. */

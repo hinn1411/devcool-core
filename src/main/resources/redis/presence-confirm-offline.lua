@@ -1,6 +1,6 @@
 -- Compare-and-delete the pending offline when its grace timer fires.
 -- KEYS[1] conns_key      ZSET connId -> expiry ms
--- KEYS[2] pending_key    token of the latest last close
+-- KEYS[2] pending_key    "<token>:<closedAt ms>" of the latest last close
 -- ARGV[1] offline_token  the token this timer holds
 -- Returns 1 if the token still matches and no conn is live, else 0 (cancelled or stale timer)
 
@@ -13,7 +13,8 @@ local function now_millis()
   return tonumber(seconds) * 1000 + math.floor(tonumber(micros) / 1000)
 end
 
-if redis.call('GET', pending_key) ~= offline_token then -- missing key reads as false
+local pending = redis.call('GET', pending_key)
+if not pending or string.sub(pending, 1, #offline_token + 1) ~= offline_token .. ':' then
   return 0
 end
 redis.call('ZREMRANGEBYSCORE', conns_key, '-inf', now_millis())

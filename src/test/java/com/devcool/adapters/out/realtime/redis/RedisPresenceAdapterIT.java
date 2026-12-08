@@ -3,9 +3,13 @@ package com.devcool.adapters.out.realtime.redis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import com.devcool.domain.presence.model.DueUser;
+import com.devcool.domain.presence.model.SweepResult;
+import com.devcool.domain.presence.model.SweepResult.Outcome;
 import com.devcool.domain.presence.port.out.PresencePort;
 import com.devcool.support.AbstractIntegrationTest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -21,11 +25,15 @@ import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
-/** P4-T10 slices A and C: Done when #2 (adapter half), #3/#4 (token fencing), #5 on real Valkey. */
+/**
+ * P4-T10 slices A and C: Done when #2 (adapter half), #3/#4 (token fencing), #5 on real Valkey.
+ * P4-T11: Done when #1–#3, #5, #6 (sweep script and due index).
+ */
 class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   private static final Duration TTL = Duration.ofSeconds(60);
   private static final int THREADS = 20;
+  private static final Duration STALE_AFTER = Duration.ofSeconds(30);
 
   @Autowired PresencePort presence;
   @Autowired StringRedisTemplate redis;
@@ -214,6 +222,153 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     assertThat(redis.opsForZSet().zCard("presence:{" + expired + "}:conns"))
         .as("a read never prunes")
         .isEqualTo(1);
+  }
+
+  // ---- P4-T11 sweeper ----
+
+  @Test
+  void lastCloseIndexesTheUserAtCloseTime() {
+    presence.touchConnection(userId, "a", TTL);
+
+    presence.removeConnection(userId, "a", "t1");
+
+    assertThat(due()).as("the sweeper looks at once").isCloseTo(valkeyNowMillis(), within(2_000.0));
+  }
+
+  @Test
+  void findDueReturnsUsersWhoseCheckTimeHasPassedOnly() {
+    long later = userId + 1;
+    redis.opsForZSet().add("presence:due", String.valueOf(userId), 1);
+    redis.opsForZSet().add("presence:due", String.valueOf(later), valkeyNowMillis() + 60_000);
+
+    List<DueUser> found = presence.findDue(100);
+
+    assertThat(found)
+        .contains(new DueUser(userId, 1))
+        .extracting(DueUser::userId)
+        .doesNotContain(later);
+  }
+
+  @Test
+  void sweepOfAllExpiredConnectionsReportsExpiredAtTheLastExpiry() {
+    long now = valkeyNowMillis();
+    redis.opsForZSet().add(conns, member("a"), now - 5_000);
+    redis.opsForZSet().add(conns, member("b"), now - 2_000);
+    DueUser dueUser = indexDue(now - 5_000);
+
+    SweepResult result = presence.sweep(dueUser, STALE_AFTER);
+
+    assertThat(result).isEqualTo(SweepResult.expired(Instant.ofEpochMilli(now - 2_000)));
+    assertThat(redis.opsForZSet().zCard(conns)).isZero();
+    assertThat(due()).as("removed from the index").isNull();
+    assertThat(presence.sweep(dueUser, STALE_AFTER).outcome())
+        .as("called twice -> one effect")
+        .isEqualTo(Outcome.NONE);
+  }
+
+  @Test
+  void concurrentSweepsReportExpiredExactlyOnce() throws Exception {
+    long now = valkeyNowMillis();
+    redis.opsForZSet().add(conns, member("a"), now - 1_000);
+    DueUser dueUser = indexDue(now - 1_000);
+
+    List<Boolean> results =
+        concurrently(i -> presence.sweep(dueUser, STALE_AFTER).outcome() == Outcome.EXPIRED);
+
+    assertThat(results).filteredOn(Boolean::booleanValue).hasSize(1);
+  }
+
+  @Test
+  void sweepWithALiveConnectionReindexesAtTheLiveExpiry() {
+    presence.touchConnection(userId, "a", TTL);
+    redis.opsForZSet().add(conns, "dead", valkeyNowMillis() - 1_000);
+    DueUser dueUser = indexDue(valkeyNowMillis() - 1_000);
+
+    assertThat(presence.sweep(dueUser, STALE_AFTER).outcome()).isEqualTo(Outcome.NONE);
+
+    assertThat(redis.opsForZSet().score(conns, "dead")).isNull();
+    assertThat(due()).isEqualTo(redis.opsForZSet().score(conns, member("a")));
+  }
+
+  @Test
+  void sweepConfirmsAnAbandonedGraceAtTheCloseTime() {
+    presence.touchConnection(userId, "a", TTL);
+    presence.removeConnection(userId, "a", "t1");
+    long closedAt = valkeyNowMillis();
+
+    SweepResult result = presence.sweep(new DueUser(userId, due().longValue()), Duration.ZERO);
+
+    assertThat(result.outcome()).isEqualTo(Outcome.ABANDONED_GRACE);
+    assertThat(result.at().toEpochMilli()).isCloseTo(closedAt, within(2_000L));
+    assertThat(presence.confirmOffline(userId, "t1")).as("the pending is spent").isFalse();
+    assertThat(presence.touchConnection(userId, "b", TTL)).as("next connect is online").isTrue();
+  }
+
+  @Test
+  void sweepLeavesAFreshGraceAndRechecksWhenItGoesStale() {
+    presence.touchConnection(userId, "a", TTL);
+    presence.removeConnection(userId, "a", "t1");
+
+    SweepResult result = presence.sweep(new DueUser(userId, due().longValue()), STALE_AFTER);
+
+    assertThat(result.outcome()).isEqualTo(Outcome.NONE);
+    assertThat(due()).isCloseTo(valkeyNowMillis() + STALE_AFTER.toMillis(), within(2_000.0));
+    assertThat(presence.confirmOffline(userId, "t1")).as("the node's timer still wins").isTrue();
+  }
+
+  @Test
+  void sweepOfAUserWithNothingLeftRemovesThemFromTheIndex() {
+    DueUser dueUser = indexDue(valkeyNowMillis() - 1_000);
+
+    assertThat(presence.sweep(dueUser, STALE_AFTER).outcome()).isEqualTo(Outcome.NONE);
+
+    assertThat(due()).isNull();
+  }
+
+  @Test
+  void timerAndSweepRacingOnOneTokenConfirmOfflineExactlyOnce() throws Exception {
+    presence.touchConnection(userId, "a", TTL);
+    presence.removeConnection(userId, "a", "t1");
+    DueUser dueUser = new DueUser(userId, due().longValue());
+
+    List<Boolean> results =
+        concurrently(
+            i ->
+                i % 2 == 0
+                    ? presence.confirmOffline(userId, "t1")
+                    : presence.sweep(dueUser, Duration.ZERO).outcome() == Outcome.ABANDONED_GRACE);
+
+    assertThat(results).filteredOn(Boolean::booleanValue).hasSize(1);
+  }
+
+  @Test
+  void sweepKeepsAUserReindexedSinceItWasFound() {
+    DueUser foundEarlier = new DueUser(userId, valkeyNowMillis() - 10_000);
+    presence.touchConnection(userId, "a", TTL);
+    presence.removeConnection(userId, "a", "t1");
+    presence.confirmOffline(userId, "t1");
+    Double reindexed = due();
+
+    assertThat(presence.sweep(foundEarlier, STALE_AFTER).outcome()).isEqualTo(Outcome.NONE);
+
+    assertThat(due()).as("a newer score is not removed").isEqualTo(reindexed);
+  }
+
+  @Test
+  void sweepAgesALegacyPendingByItsTtl() {
+    String pending = "presence:{" + userId + "}:pending";
+    redis.opsForValue().set(pending, "t-old", Duration.ofHours(1).minusSeconds(40));
+    DueUser dueUser = indexDue(valkeyNowMillis());
+
+    SweepResult result = presence.sweep(dueUser, STALE_AFTER);
+
+    assertThat(result.outcome()).isEqualTo(Outcome.ABANDONED_GRACE);
+    assertThat(result.at().toEpochMilli()).isCloseTo(valkeyNowMillis() - 40_000, within(2_000L));
+  }
+
+  private DueUser indexDue(long dueAtMillis) {
+    redis.opsForZSet().add("presence:due", String.valueOf(userId), dueAtMillis);
+    return new DueUser(userId, dueAtMillis);
   }
 
   private String member(String connectionId) {
