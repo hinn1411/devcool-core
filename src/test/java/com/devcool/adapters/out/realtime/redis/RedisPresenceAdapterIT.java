@@ -354,6 +354,18 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     assertThat(due()).as("a newer score is not removed").isEqualTo(reindexed);
   }
 
+  @Test
+  void sweepAgesALegacyPendingByItsTtl() {
+    String pending = "presence:{" + userId + "}:pending";
+    redis.opsForValue().set(pending, "t-old", Duration.ofHours(1).minusSeconds(40));
+    DueUser dueUser = indexDue(valkeyNowMillis());
+
+    SweepResult result = presence.sweep(dueUser, STALE_AFTER);
+
+    assertThat(result.outcome()).isEqualTo(Outcome.ABANDONED_GRACE);
+    assertThat(result.at().toEpochMilli()).isCloseTo(valkeyNowMillis() - 40_000, within(2_000L));
+  }
+
   private DueUser indexDue(long dueAtMillis) {
     redis.opsForZSet().add("presence:due", String.valueOf(userId), dueAtMillis);
     return new DueUser(userId, dueAtMillis);

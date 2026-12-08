@@ -6,8 +6,8 @@
 -- ARGV[2] offline_token  fresh per close
 -- ARGV[3] retention_ms   safety expiry of pending_key
 -- ARGV[4] closed_ms      how long a closed conn_id is remembered
--- Returns {went_offline 0/1, next check ms or -1}: the earliest expiry, or now on went_offline so
--- the P4-T11 sweeper finds a grace whose node died. An unknown conn is never went_offline
+-- Returns {went_offline 0/1, next due ms or -1}: now if went_offline, else the earliest expiry.
+-- An unknown conn is never went_offline
 
 local conns_key = KEYS[1]
 local pending_key = KEYS[2]

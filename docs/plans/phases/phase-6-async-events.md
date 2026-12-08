@@ -48,7 +48,7 @@ The dual-write problem and the outbox pattern come up in almost every backend in
 - [ ] **P6-T01** Migration: `outbox(id BIGSERIAL, event_id UUID UNIQUE, aggregate_type, aggregate_id, aggregate_version, type, payload JSONB, trace_parent, created_at, published_at)` + a partial index on `published_at IS NULL`; `processed_event(event_id, consumer)` PK
 - [ ] **P6-T02** Domain events (`MessageCreated/Edited/Deleted`, `MemberAdded/Removed`) + `OutboxPort` + `JpaOutboxAdapter`. Write them from the P3 services in the same transaction
 - [ ] **P6-T03** Terraform (`data` stack, module `sqs-with-dlq`): SNS topic, queues, DLQs, filter policies, DLQ alarms. IAM: `worker` publish/receive scoped
-- [ ] **P6-T04** `worker` ECS service in the `app` stack (same image, profile `ecs,worker`), scaling on queue depth. Guard all `@Scheduled` jobs and listeners with the profile
+- [ ] **P6-T04** `worker` ECS service in the `app` stack (same image, profile `ecs,worker`), scaling on queue depth. Guard all `@Scheduled` jobs and listeners with the profile; move the presence sweeper (P4-T11) from api to `worker` and drop `devcool.presence.sweeper.enabled`
 - [ ] **P6-T05** Outbox relay + metrics `outbox.pending`, `outbox.lag.seconds`, `outbox.published`
 - [ ] **P6-T06** LocalStack in compose (`--profile events`) + Testcontainers LocalStack module; bootstrap the topic and queues at startup in `local`
 - [ ] **P6-T07** Consumer base (idempotency + retry semantics) + tests: duplicate delivery → one effect; out-of-order (v3 then v2) → final state v3; poison message → DLQ

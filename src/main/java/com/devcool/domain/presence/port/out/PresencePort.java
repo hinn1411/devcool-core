@@ -26,14 +26,9 @@ public interface PresencePort {
   /** Users with a live connection. Read-only. */
   Set<Long> findOnline(Collection<Long> userIds);
 
-  /**
-   * Up to {@code limit} users whose check time in {@code presence:due} has passed, oldest first.
-   */
+  /** Up to {@code limit} due users, oldest first. */
   List<DueUser> findDue(int limit);
 
-  /**
-   * One atomic check of a due user: prunes expired connections and confirms a grace older than
-   * {@code staleAfter}, then re-indexes or removes the user (only if not re-indexed meanwhile).
-   */
+  /** Atomic check of a due user; a grace older than {@code staleAfter} is abandoned. */
   SweepResult sweep(DueUser user, Duration staleAfter);
 }

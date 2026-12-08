@@ -13,10 +13,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
-/**
- * {@code SET NX PX} lock with a per-run token (P4-T11): expires if the holder dies, released only
- * by its holder, held at least {@code atLeast} so a fast run still blocks the interval.
- */
+/** {@code SET NX PX} lock with a per-run token; expires if the holder dies. */
 @Component
 @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring-injected shared bean")
 public class RedisJobLockAdapter implements JobLockPort {

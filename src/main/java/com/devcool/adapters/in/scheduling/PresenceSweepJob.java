@@ -8,10 +8,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/**
- * Runs the presence sweep every 15 s (P4-T11). Every api task schedules it and a job lock lets one
- * run; P6-T04 moves it to {@code worker}. The property is the ADR-0001 guard until then.
- */
+/** Presence sweep every 15 s in each api task; the job lock lets one run. P6-T04 → worker. */
 @Component
 @Profile("!migrate")
 @ConditionalOnProperty(

@@ -1,7 +1,5 @@
--- Take a job lock if free. The value keeps the acquire time for the hold-at-least release.
--- KEYS[1] lock_key
--- ARGV[1] token       fresh per run
--- ARGV[2] at_most_ms  expiry if the holder never releases (crashed holder)
+-- Take a job lock if free; the value keeps the acquire time for the release.
+-- KEYS[1] lock_key  ARGV[1] token  ARGV[2] at_most_ms
 -- Returns 1 if taken, else 0
 
 local seconds, micros = unpack(redis.call('TIME'))

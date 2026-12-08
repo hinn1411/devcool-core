@@ -15,6 +15,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -43,7 +44,7 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
   /** A reload or network blip stays silent. */
   static final Duration OFFLINE_GRACE = Duration.ofSeconds(10);
 
-  /** A pending offline this old lost its timer with its node (P4-T11). */
+  /** A pending this old lost its timer with its node. */
   static final Duration ABANDONED_GRACE_AFTER = OFFLINE_GRACE.plusSeconds(20);
 
   static final String SWEEP_LOCK = "presence-sweep";
@@ -53,6 +54,9 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
 
   /** A fast run still blocks the 15 s interval on other tasks. */
   static final Duration SWEEP_LOCK_AT_LEAST = Duration.ofSeconds(10);
+
+  /** Well inside the lock's expiry, so no second task joins mid-run. */
+  static final Duration SWEEP_BUDGET = Duration.ofSeconds(30);
 
   static final int SWEEP_BATCH = 100;
 
@@ -89,7 +93,7 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
     }
   }
 
-  /** The lock only saves work: each user's sweep is one atomic script (P4-T11). Never throws. */
+  /** The lock only saves work: each user's sweep is one atomic script. Never throws. */
   @Override
   public void sweep() {
     Optional<String> token;
@@ -103,9 +107,7 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
       return;
     }
     try {
-      for (DueUser user : presencePort.findDue(SWEEP_BATCH)) {
-        sweepOne(user);
-      }
+      drainDue();
     } catch (RuntimeException ex) {
       log.warn("Presence sweep failed", ex);
     } finally {
@@ -135,8 +137,24 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
     }
   }
 
-  /** One user's failure doesn't stop the batch. */
-  private void sweepOne(DueUser user) {
+  /** Batches until a short one, the budget runs out, or a batch makes no progress. */
+  private void drainDue() {
+    Instant deadline = clock.instant().plus(SWEEP_BUDGET);
+    List<DueUser> batch;
+    int swept;
+    do {
+      batch = presencePort.findDue(SWEEP_BATCH);
+      swept = 0;
+      for (DueUser user : batch) {
+        if (sweepOne(user)) {
+          swept++;
+        }
+      }
+    } while (batch.size() == SWEEP_BATCH && swept > 0 && clock.instant().isBefore(deadline));
+  }
+
+  /** One user's failure doesn't stop the batch; false if it failed. */
+  private boolean sweepOne(DueUser user) {
     try {
       SweepResult result = presencePort.sweep(user, ABANDONED_GRACE_AFTER);
       switch (result.outcome()) {
@@ -144,8 +162,10 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
         case ABANDONED_GRACE -> announceOffline(user.userId(), result.at());
         case NONE -> {}
       }
+      return true;
     } catch (RuntimeException ex) {
       log.warn("Presence sweep of user {} failed", user.userId(), ex);
+      return false;
     }
   }
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -26,6 +27,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -181,7 +183,63 @@ class PresenceSweepTest {
     verify(jobLock).release(eq(LOCK), eq("token"), any());
   }
 
+  // ---- review #2: drain the backlog in one run ----
+
+  @Test
+  void sweep_fullBatch_fetchesTheNextUntilAShortOne() {
+    holdLock();
+    when(presencePort.findDue(100)).thenReturn(users(100), List.of(DUE));
+    when(presencePort.sweep(any(), eq(STALE_AFTER))).thenReturn(SweepResult.none());
+
+    service.sweep();
+
+    verify(presencePort, times(2)).findDue(100);
+    verify(presencePort, times(101)).sweep(any(), eq(STALE_AFTER));
+    verify(jobLock).release(LOCK, "token", LOCK_AT_LEAST);
+  }
+
+  @Test
+  void sweep_fullBatchAllFailing_stopsAfterIt() {
+    holdLock();
+    when(presencePort.findDue(100)).thenReturn(users(100));
+    when(presencePort.sweep(any(), eq(STALE_AFTER)))
+        .thenThrow(new ServiceUnavailableException("down", null));
+
+    service.sweep();
+
+    verify(presencePort, times(1)).findDue(100);
+  }
+
+  @Test
+  void sweep_pastTheTimeBudget_stopsFetching() {
+    Clock clock = mock(Clock.class);
+    when(clock.instant()).thenReturn(AT, AT.plusSeconds(31));
+    service =
+        new PresenceService(
+            presencePort,
+            memberPort,
+            eventPublisher,
+            userPort,
+            timers,
+            TransactionOperations.withoutTransaction(),
+            clock,
+            jobLock);
+    holdLock();
+    when(presencePort.findDue(100)).thenReturn(users(100));
+    when(presencePort.sweep(any(), eq(STALE_AFTER))).thenReturn(SweepResult.none());
+
+    service.sweep();
+
+    verify(presencePort, times(1)).findDue(100);
+  }
+
   private void holdLock() {
     when(jobLock.tryAcquire(LOCK, LOCK_AT_MOST)).thenReturn(Optional.of("token"));
+  }
+
+  private static List<DueUser> users(int count) {
+    return LongStream.rangeClosed(1_000, 999 + count)
+        .mapToObj(id -> new DueUser(id, AT.toEpochMilli()))
+        .toList();
   }
 }
