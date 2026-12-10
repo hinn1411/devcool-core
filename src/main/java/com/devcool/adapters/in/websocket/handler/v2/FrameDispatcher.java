@@ -5,6 +5,7 @@ import com.devcool.adapters.in.websocket.dto.v2.NackCode;
 import com.devcool.adapters.in.websocket.dto.v2.ServerEnvelope;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
 import com.devcool.domain.common.DomainException;
+import com.devcool.domain.common.RateLimitedException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,7 +20,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketSession;
 
-/** Routes v2 frames by type; every failure is one NACK, never a close (ADR-0005). */
+/**
+ * Routes v2 frames by type; every failure is one NACK, never a close (ADR-0005). A frame without a
+ * reqId whose handler allows that (TYPING) gets no reply at all.
+ */
 @Component
 @SuppressFBWarnings(
     value = "EI_EXPOSE_REP2",
@@ -46,16 +50,45 @@ public final class FrameDispatcher {
   public void dispatch(WebSocketSession session, JsonNode frame) throws IOException {
     String reqId = textOrNull(frame.get("reqId"));
     String type = textOrNull(frame.get("type"));
+    FrameHandler<?> handler = Objects.isNull(type) ? null : handlers.get(type);
+    boolean silent = Objects.isNull(reqId) && Objects.nonNull(handler) && !handler.requiresReqId();
     try {
       route(session, frame, type, reqId);
     } catch (InvalidFrameException ex) {
-      nack(session, reqId, NackCode.INVALID, ex.getMessage());
+      fail(session, silent, reqId, NackCode.INVALID, ex.getMessage(), null);
+    } catch (RateLimitedException ex) {
+      fail(
+          session,
+          silent,
+          reqId,
+          NackCode.RATE_LIMITED,
+          ex.getErrorCode().code(),
+          ex.retryAfter().toMillis());
     } catch (DomainException ex) {
-      nack(session, reqId, NackCodeMapper.toNackCode(ex.getErrorCode()), ex.getErrorCode().code());
+      fail(
+          session,
+          silent,
+          reqId,
+          NackCodeMapper.toNackCode(ex.getErrorCode()),
+          ex.getErrorCode().code(),
+          null);
     } catch (RuntimeException ex) {
       // MDC already carries userId and connectionId.
       log.error("Unhandled {} frame failure", type, ex);
-      nack(session, reqId, NackCode.INTERNAL, "Internal error");
+      fail(session, silent, reqId, NackCode.INTERNAL, "Internal error", null);
+    }
+  }
+
+  private void fail(
+      WebSocketSession session,
+      boolean silent,
+      String reqId,
+      NackCode code,
+      String message,
+      Long retryAfterMs)
+      throws IOException {
+    if (!silent) {
+      writer.send(session, ServerEnvelope.nack(reqId, code, message, retryAfterMs));
     }
   }
 
@@ -70,7 +103,7 @@ public final class FrameDispatcher {
       nack(session, reqId, NackCode.UNSUPPORTED, "Unsupported type");
       return;
     }
-    if (Objects.isNull(reqId)) {
+    if (Objects.isNull(reqId) && handler.requiresReqId()) {
       throw new InvalidFrameException("Missing reqId");
     }
     handle(session, frame, handler);

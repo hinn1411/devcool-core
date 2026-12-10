@@ -8,6 +8,7 @@ import com.devcool.adapters.in.websocket.dto.v2.PresencePayload;
 import com.devcool.adapters.in.websocket.dto.v2.ReactionPayload;
 import com.devcool.adapters.in.websocket.dto.v2.ReadReceiptPayload;
 import com.devcool.adapters.in.websocket.dto.v2.ServerEnvelope;
+import com.devcool.adapters.in.websocket.dto.v2.TypingPayload;
 import com.devcool.domain.chat.model.MessageDeletedEvent;
 import com.devcool.domain.chat.model.MessageEvent;
 import com.devcool.domain.chat.model.MessageUpdatedEvent;
@@ -84,7 +85,8 @@ public class WsLocalEmitterAdapter implements LocalEmitterPort {
       case ReadReceiptEvent e ->
           ServerEnvelope.event("READ_RECEIPT", channelId, ReadReceiptPayload.from(e));
       case PresenceEvent e -> ServerEnvelope.event("PRESENCE", channelId, PresencePayload.from(e));
-      case TypingEvent e -> throw new UnsupportedOperationException();
+      case TypingEvent e ->
+          ServerEnvelope.event("TYPING", channelId, new TypingPayload(e.userId()));
     };
   }
 }
