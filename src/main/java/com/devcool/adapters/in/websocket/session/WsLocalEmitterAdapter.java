@@ -15,6 +15,7 @@ import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.chat.model.ReactionEvent;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
+import com.devcool.domain.chat.model.TypingEvent;
 import com.devcool.domain.chat.port.out.LocalEmitterPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -83,6 +84,7 @@ public class WsLocalEmitterAdapter implements LocalEmitterPort {
       case ReadReceiptEvent e ->
           ServerEnvelope.event("READ_RECEIPT", channelId, ReadReceiptPayload.from(e));
       case PresenceEvent e -> ServerEnvelope.event("PRESENCE", channelId, PresencePayload.from(e));
+      case TypingEvent e -> throw new UnsupportedOperationException();
     };
   }
 }
