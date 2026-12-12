@@ -30,7 +30,7 @@ Legacy v1 (no `v`, or `v: 1`) is accepted while `devcool.ws.protocol.legacy-v1-e
 | `EDIT` | `{messageId, content, expectedVersion}` | `ACK {messageId, version, editedTime}`; `NACK CONFLICT` (stale version), `FORBIDDEN` (not sender, or 24 h window closed), `NOT_FOUND`, `INVALID` |
 | `DELETE` | `{messageId}` | `ACK`; repeat = `ACK`, no event |
 | `REACT` | `{messageId, emoji, on: bool}` | `ACK`; `NACK CONFLICT` (emoji cap), `INVALID` (bad emoji) |
-| `TYPING` | — | none (fire-and-forget, rate-limited) |
+| `TYPING` | — (uses `channelId`); `reqId` optional | No `reqId` (blank or non-text counts as missing): no reply ever, errors included. With one: `ACK`, `NACK RATE_LIMITED {retryAfterMs}` (1 per 2 s per connection) or `FORBIDDEN` (non-member) |
 | `READ` | `{seq}` (uses `channelId`) | `ACK {seq}`: the marker after the call (clamped, never moves back) |
 | `RESUME` | `{lastSeq}` (≥ 0) | `ACK {upToSeq, items}`: ≤ 200 in seq order, `kind: NEW` (`MESSAGE_NEW` fields) or `DELETED` (`messageId, seq, createdTime`). Gap > 200, `lastSeq` ahead or ACK > 256 KB → `ACK {resync: true, latestSeq}` |
 | `PING` | — | `PONG` with the same `reqId` (refreshes presence from P4-T10) |

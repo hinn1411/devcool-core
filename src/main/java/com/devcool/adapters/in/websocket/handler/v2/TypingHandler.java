@@ -48,8 +48,8 @@ public class TypingHandler implements FrameHandler<EmptyPayload> {
             session.getId(),
             ChannelIds.require(frame),
             AuthHandshakeInterceptor.userIdOf(session)));
-    // Blank counts as missing, as in the dispatcher.
-    if (Objects.nonNull(frame.reqId()) && !frame.reqId().isBlank()) {
+    // The dispatcher has already normalised a blank or non-text reqId to null.
+    if (Objects.nonNull(frame.reqId())) {
       writer.send(session, ServerEnvelope.ack(frame.reqId(), null));
     }
   }

@@ -38,8 +38,9 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
   public void disconnect(DisconnectCommand command) {
     // Read before the registry forgets it; null: already cleaned up (error, then close).
     Long userId = connectionRegistryPort.getUserId(command.connectionId());
-    localChannelSubscriptions.removeConnection(command.connectionId());
+    // Memory-only first: it can't fail, so a failing step below can't skip it.
     rateLimitPort.forgetConnection(command.connectionId());
+    localChannelSubscriptions.removeConnection(command.connectionId());
     if (userId != null) {
       presence.disconnected(userId, command.connectionId());
     }

@@ -86,6 +86,15 @@ class TypingHandlerTest {
     assertNothingSent();
   }
 
+  /** Review #3: a non-text reqId counts as missing everywhere, so no ACK either. */
+  @Test
+  void withNonTextReqId_isFireAndForget() throws Exception {
+    harness.dispatch("{\"v\":2,\"type\":\"TYPING\",\"reqId\":5,\"channelId\":42}");
+
+    verify(typingUseCase).typing(COMMAND);
+    assertNothingSent();
+  }
+
   // ---- Done when #5: a reqId → exactly one reply ----
 
   @Test
