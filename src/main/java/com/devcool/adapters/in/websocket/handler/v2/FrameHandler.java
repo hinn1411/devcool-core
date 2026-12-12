@@ -11,5 +11,10 @@ public interface FrameHandler<P> {
 
   Class<P> payloadType();
 
+  /** False: a frame without a reqId is fire-and-forget and gets no reply, errors included. */
+  default boolean requiresReqId() {
+    return true;
+  }
+
   void handle(WebSocketSession session, ClientEnvelope frame, P payload) throws IOException;
 }

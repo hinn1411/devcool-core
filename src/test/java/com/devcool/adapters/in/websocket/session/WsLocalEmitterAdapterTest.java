@@ -19,6 +19,7 @@ import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.chat.model.ReactionEvent;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
+import com.devcool.domain.chat.model.TypingEvent;
 import com.devcool.domain.chat.model.enums.ContentType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -291,6 +292,16 @@ class WsLocalEmitterAdapterTest {
     assertThat(payload.path("lastSeen").asText()).isEqualTo("2026-11-26T10:05:00Z");
   }
 
+  /** P4-T12: {@code TYPING {userId}}. */
+  @Test
+  void v2Connection_receivesTyping() throws Exception {
+    JsonNode push = pushToV2(new TypingEvent(42L, 7L));
+
+    assertThat(push.path("type").asText()).isEqualTo("TYPING");
+    assertThat(push.path("channelId").asLong()).isEqualTo(42L);
+    assertThat(push.path("payload").path("userId").asLong()).isEqualTo(7L);
+  }
+
   /** v1 has no shape for these. */
   @Test
   void v1Connection_getsNoneOfTheNewEvents() {
@@ -303,6 +314,7 @@ class WsLocalEmitterAdapterTest {
     emitter.send("alice", new MessageDeletedEvent(42L, 101L, 1L, CREATED));
     emitter.send("alice", new ReactionEvent(42L, 101L, "👍", 7L, true));
     emitter.send("alice", new ReadReceiptEvent(42L, 7L, 30L));
+    emitter.send("alice", new TypingEvent(42L, 7L));
 
     assertThat(alice.received()).isEmpty();
     assertThat(alice.closeStatus()).isNull();

@@ -9,6 +9,7 @@ import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.chat.model.ReactionEvent;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
+import com.devcool.domain.chat.model.TypingEvent;
 import com.devcool.domain.chat.model.enums.ContentType;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.time.Instant;
@@ -35,7 +36,8 @@ class BackplaneEnvelopeCodecTest {
         new ReactionEvent(42L, 500L, "👍", 7L, true),
         new ReadReceiptEvent(42L, 7L, 9L),
         PresenceEvent.online(42L, 7L),
-        PresenceEvent.offline(42L, 7L, AT));
+        PresenceEvent.offline(42L, 7L, AT),
+        new TypingEvent(42L, 7L));
   }
 
   @ParameterizedTest

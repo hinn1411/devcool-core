@@ -110,7 +110,7 @@ The code stays one Maven module. New capabilities follow the existing pattern (`
 | Port (domain) | Adapter (out) | Phase |
 |---|---|---|
 | `RealtimeBackplanePort` | `RedisBackplaneAdapter` | P4 |
-| `PresencePort`, `TypingPort` | `RedisPresenceAdapter` | P4 |
+| `PresencePort` | `RedisPresenceAdapter` (typing reuses `RealtimeBackplanePort`, P4-T12) | P4 |
 | `WsTicketPort` | `RedisWsTicketAdapter` | P4 |
 | `RateLimitPort` | `Bucket4jRedisAdapter` | P4/P8 |
 | `OutboxPort` | `JpaOutboxAdapter` | P6 |

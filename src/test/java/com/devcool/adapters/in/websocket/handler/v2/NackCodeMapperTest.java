@@ -29,6 +29,7 @@ class NackCodeMapperTest {
     "INVALID_CLIENT_MSG_ID, INVALID",
     "INVALID_MESSAGE_CONFIG, INVALID",
     "VALIDATION_ERROR, INVALID",
+    "RATE_LIMITED, RATE_LIMITED",
     "INTERNAL_SERVER_ERROR, INTERNAL"
   })
   void mapsToTheClientReaction(ErrorCode code, NackCode expected) {

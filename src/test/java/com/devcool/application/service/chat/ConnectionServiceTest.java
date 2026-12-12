@@ -14,6 +14,7 @@ import com.devcool.domain.chat.port.in.command.SubscribeCommand;
 import com.devcool.domain.chat.port.in.command.UnsubscribeCommand;
 import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
 import com.devcool.domain.common.ForbiddenException;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.presence.port.in.PresenceUseCase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,6 +29,7 @@ class ConnectionServiceTest {
   @Mock private ConnectionRegistryPort connectionRegistryPort;
   @Mock private LocalChannelSubscriptions localChannelSubscriptions;
   @Mock private PresenceUseCase presence;
+  @Mock private RateLimitPort rateLimitPort;
   @InjectMocks private ConnectionService service;
 
   @Test
@@ -42,6 +44,26 @@ class ConnectionServiceTest {
     service.disconnect(new DisconnectCommand("conn-1"));
 
     verify(localChannelSubscriptions).removeConnection("conn-1");
+  }
+
+  /** P4-T12 Done when #6: per-connection limiter state is cleaned up on close. */
+  @Test
+  void disconnect_forgetsTheConnectionsRateLimits() {
+    service.disconnect(new DisconnectCommand("conn-1"));
+
+    verify(rateLimitPort).forgetConnection("conn-1");
+  }
+
+  /** Review #5: memory-only cleanup runs first, so a failing step after it can't skip it. */
+  @Test
+  void disconnect_forgetsRateLimits_evenIfSubscriptionCleanupFails() {
+    doThrow(new IllegalStateException("boom"))
+        .when(localChannelSubscriptions)
+        .removeConnection("conn-1");
+
+    assertThatThrownBy(() -> service.disconnect(new DisconnectCommand("conn-1")))
+        .isInstanceOf(IllegalStateException.class);
+    verify(rateLimitPort).forgetConnection("conn-1");
   }
 
   /** P4-T10: every open socket counts towards the user's presence. */

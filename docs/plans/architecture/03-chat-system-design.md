@@ -179,7 +179,7 @@ Push vs pull trade-off: pushing presence to every co-member costs O(members) per
 - Never stored. Client sends `TYPING` at most once per 3 s while the user types.
 - Server validates membership, then publishes to `chat:ch:{id}` as `TYPING{userId}` (the sender is skipped).
 - Clients show "X is typing" and expire it after 5 s without a refresh. There is no "stopped typing" event to lose.
-- Rate-limited per connection. Dropped silently under pressure, because losing one is harmless.
+- Rate-limited per connection. Dropped silently under pressure, because losing one is harmless. `reqId` is optional: without one there is never a reply; with one, `ACK` or `NACK` (P4-T12).
 
 ## 9. Read receipts and unread counts
 
@@ -232,7 +232,7 @@ Heartbeat: the client sends `PING` every 25 s and the server answers `PONG` and 
   - Lounge: any member can update the channel or add members, up to 11 people.
   - Private chat: either participant can update the channel; nobody can add members.
   - Remove (P3-T11): Lounge creator, Forum creator/leader; never the creator or the Forum leader. Only the Forum leader transfers the role.
-- Per-user rate limits: `SEND` 10/s burst 20, `TYPING` 1/2 s, `ASK` 20/hour.
+- Rate limits: per user `SEND` 10/s burst 20 and `ASK` 20/hour; per connection `TYPING` 1/2 s (node-local, P4-T12).
 - Message content is length-limited (4 KB text) and rendered as sanitized markdown on the client, with no raw HTML.
 
 ## 13. Interview checklist

@@ -13,7 +13,13 @@ public record ServerEnvelope(int v, String type, String reqId, Long channelId, O
   }
 
   public static ServerEnvelope nack(String reqId, NackCode code, String message) {
-    return new ServerEnvelope(VERSION, "NACK", reqId, null, new ErrorPayload(code, message));
+    return nack(reqId, code, message, null);
+  }
+
+  public static ServerEnvelope nack(
+      String reqId, NackCode code, String message, Long retryAfterMs) {
+    return new ServerEnvelope(
+        VERSION, "NACK", reqId, null, new ErrorPayload(code, message, retryAfterMs));
   }
 
   /** PING's one reply, in place of an ACK (P4-T03). */

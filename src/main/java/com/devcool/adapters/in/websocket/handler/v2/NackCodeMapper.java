@@ -47,6 +47,7 @@ public final class NackCodeMapper {
               MESSAGE_EDIT_WINDOW_CLOSED ->
           NackCode.FORBIDDEN;
       case OK, CREATED, INTERNAL_SERVER_ERROR, SERVICE_UNAVAILABLE -> NackCode.INTERNAL;
+      case RATE_LIMITED -> NackCode.RATE_LIMITED;
     };
   }
 }

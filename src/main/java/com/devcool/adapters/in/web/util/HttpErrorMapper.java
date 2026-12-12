@@ -43,6 +43,7 @@ public class HttpErrorMapper {
       case CREATED -> HttpStatus.CREATED;
       case INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
       case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+      case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
     };
   }
 }
