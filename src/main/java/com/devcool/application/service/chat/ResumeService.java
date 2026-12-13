@@ -1,5 +1,6 @@
 package com.devcool.application.service.chat;
 
+import com.devcool.application.service.RateLimits;
 import com.devcool.application.service.channel.ChannelAuthorizer;
 import com.devcool.domain.channel.exception.ChannelNotFoundException;
 import com.devcool.domain.channel.port.out.ChannelPort;
@@ -10,6 +11,7 @@ import com.devcool.domain.chat.model.ResumeResult.Resync;
 import com.devcool.domain.chat.port.in.ResumeChannelQuery;
 import com.devcool.domain.chat.port.in.command.ResumeCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
+import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.port.out.RateLimitPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.util.List;
@@ -34,6 +36,12 @@ public class ResumeService implements ResumeChannelQuery {
   @Override
   @Transactional(readOnly = true)
   public ResumeResult resume(ResumeCommand command) {
+    // Per channel first: rapid resumes of one channel don't drain the user's budget.
+    RateLimits.acquire(
+        rateLimitPort,
+        RateLimitPolicy.RESUME_CHANNEL,
+        command.userId() + ":" + command.channelId());
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.RESUME_USER, command.userId());
     channelAuthorizer.requireMember(command.channelId(), command.userId());
     return replayOrResync(command.channelId(), command.lastSeq());
   }

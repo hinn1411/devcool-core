@@ -12,12 +12,4 @@ public interface RateLimitPort {
    * the wait until one is available. Never throws: an unreachable store allows the action.
    */
   Optional<Duration> tryAcquire(RateLimitPolicy policy, String subject);
-
-  /** Records one use and returns empty, or returns the wait until {@code action} is allowed. */
-  @Deprecated
-  Optional<Duration> tryAcquire(String connectionId, String action, Duration interval);
-
-  /** The connection closed: drop its budgets. */
-  @Deprecated
-  void forgetConnection(String connectionId);
 }

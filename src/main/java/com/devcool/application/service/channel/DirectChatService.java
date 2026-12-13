@@ -1,5 +1,6 @@
 package com.devcool.application.service.channel;
 
+import com.devcool.application.service.RateLimits;
 import com.devcool.domain.channel.model.Channel;
 import com.devcool.domain.channel.model.DirectChat;
 import com.devcool.domain.channel.model.DirectChatPair;
@@ -9,6 +10,7 @@ import com.devcool.domain.channel.port.in.OpenDirectChatUseCase;
 import com.devcool.domain.channel.port.in.command.OpenDirectChatCommand;
 import com.devcool.domain.channel.port.out.ChannelPort;
 import com.devcool.domain.channel.port.out.DirectChatPort;
+import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.model.Member;
 import com.devcool.domain.member.model.enums.MemberType;
@@ -75,6 +77,8 @@ public class DirectChatService implements OpenDirectChatUseCase {
     if (channelId.isPresent()) {
       return new DirectChat(channelId.get(), false);
     }
+    // Only a miss costs a token: creates and failed lookups alike, so probing ids is bounded.
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.DIRECT_CHAT, command.callerId());
 
     User target = requireActive(command.targetUserId());
     User caller = requireActive(command.callerId());

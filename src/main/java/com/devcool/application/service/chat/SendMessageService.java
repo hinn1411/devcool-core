@@ -1,11 +1,13 @@
 package com.devcool.application.service.chat;
 
+import com.devcool.application.service.RateLimits;
 import com.devcool.domain.chat.model.MessageEvent;
 import com.devcool.domain.chat.model.SavedMessage;
 import com.devcool.domain.chat.port.in.SaveMessageUseCase;
 import com.devcool.domain.chat.port.in.SendMessageUseCase;
 import com.devcool.domain.chat.port.in.command.CreateMessageCommand;
 import com.devcool.domain.chat.port.in.command.SendMessageCommand;
+import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.port.out.RateLimitPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.util.function.Consumer;
@@ -26,6 +28,7 @@ public class SendMessageService implements SendMessageUseCase {
 
   @Override
   public void sendMessage(SendMessageCommand command, Consumer<SavedMessage> onCommitted) {
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.SEND, command.userId());
     SavedMessage saved = saveMessageUseCase.save(toCreateCommand(command));
     try {
       onCommitted.accept(saved);
