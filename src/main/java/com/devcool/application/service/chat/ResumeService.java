@@ -10,6 +10,7 @@ import com.devcool.domain.chat.model.ResumeResult.Resync;
 import com.devcool.domain.chat.port.in.ResumeChannelQuery;
 import com.devcool.domain.chat.port.in.command.ResumeCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ public class ResumeService implements ResumeChannelQuery {
   private final ChannelAuthorizer channelAuthorizer;
   private final ChannelPort channelPort;
   private final MessagePort messagePort;
+  private final RateLimitPort rateLimitPort;
 
   @Override
   @Transactional(readOnly = true)

@@ -10,6 +10,7 @@ import com.devcool.domain.chat.port.in.DeleteMessageUseCase;
 import com.devcool.domain.chat.port.in.command.DeleteMessageCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
 import com.devcool.domain.common.ForbiddenException;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.model.enums.MemberType;
 import com.devcool.domain.member.port.out.MemberPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -31,13 +32,16 @@ public class DeleteMessageService implements DeleteMessageUseCase {
   private final ChannelPort channelPort;
   private final Clock clock;
   private final ChannelEventPublisher eventPublisher;
+  private final RateLimitPort rateLimitPort;
 
   public DeleteMessageService(
       MessagePort messagePort,
       MemberPort memberPort,
       ChannelPort channelPort,
       Clock clock,
-      ChannelEventPublisher eventPublisher) {
+      ChannelEventPublisher eventPublisher,
+      RateLimitPort rateLimitPort) {
+    this.rateLimitPort = rateLimitPort;
     this.messagePort = messagePort;
     this.memberPort = memberPort;
     this.channelPort = channelPort;

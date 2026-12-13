@@ -23,6 +23,9 @@ public interface PresencePort {
    */
   boolean confirmOffline(Long userId, String offlineToken);
 
+  /** The user's live connections, on every node. Read-only. */
+  long countLive(Long userId);
+
   /** Users with a live connection. Read-only. */
   Set<Long> findOnline(Collection<Long> userIds);
 

@@ -4,6 +4,8 @@ import com.devcool.domain.auth.model.Ticket;
 import com.devcool.domain.auth.port.in.IssueTicketUseCase;
 import com.devcool.domain.auth.port.in.RedeemTicketUseCase;
 import com.devcool.domain.auth.port.out.TicketPort;
+import com.devcool.domain.common.port.out.RateLimitPort;
+import com.devcool.domain.presence.port.out.PresencePort;
 import com.devcool.domain.user.model.enums.UserStatus;
 import com.devcool.domain.user.port.out.UserPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -27,6 +29,8 @@ public class TicketService implements IssueTicketUseCase, RedeemTicketUseCase {
 
   private final TicketPort ticketPort;
   private final UserPort userPort;
+  private final PresencePort presencePort;
+  private final RateLimitPort rateLimitPort;
 
   @Override
   public Ticket issue(Long userId) {

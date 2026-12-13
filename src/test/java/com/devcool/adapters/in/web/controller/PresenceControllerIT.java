@@ -2,10 +2,12 @@ package com.devcool.adapters.in.web.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
+import static org.springframework.http.HttpHeaders.RETRY_AFTER;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.devcool.domain.auth.port.out.TokenIssuerPort;
+import com.devcool.domain.common.ErrorCode;
 import com.devcool.domain.presence.port.out.PresencePort;
 import com.devcool.domain.user.port.out.UserPort;
 import com.devcool.support.AbstractIntegrationTest;
@@ -13,6 +15,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** P4-T10 slice D: Done when #6, GET /api/v1/presence over HTTP with real Postgres and Valkey. */
@@ -101,6 +105,27 @@ class PresenceControllerIT extends AbstractIntegrationTest {
   void withoutToken_is401() throws Exception {
     mvc.perform(get("/api/v1/presence").param("userIds", String.valueOf(bob)))
         .andExpect(status().isUnauthorized());
+  }
+
+  /** P4-T13 #2: 60 pulls a minute per user, then 429 + Retry-After; the first 60 all pass. */
+  @Test
+  void overTheBudget_is429WithRetryAfter() throws Exception {
+    List<Integer> statuses = new ArrayList<>();
+    MvcResult firstRefused = null;
+    // 70, not 61: greedy refill (1/s) may hand back a token or two while these run.
+    for (int i = 0; i < 70; i++) {
+      MvcResult result = pull(alice, String.valueOf(bob)).andReturn();
+      statuses.add(result.getResponse().getStatus());
+      if (firstRefused == null && result.getResponse().getStatus() == 429) {
+        firstRefused = result;
+      }
+    }
+
+    assertThat(statuses.subList(0, 60)).containsOnly(200);
+    assertThat(firstRefused).as("no 429 in 70 pulls").isNotNull();
+    assertThat(Integer.parseInt(firstRefused.getResponse().getHeader(RETRY_AFTER))).isPositive();
+    assertThat(firstRefused.getResponse().getContentAsString())
+        .contains(ErrorCode.RATE_LIMITED.code());
   }
 
   // ---- helpers ---------------------------------------------------------------------------------

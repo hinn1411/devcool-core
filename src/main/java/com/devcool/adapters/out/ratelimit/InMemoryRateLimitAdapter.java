@@ -1,5 +1,6 @@
 package com.devcool.adapters.out.ratelimit;
 
+import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.port.out.RateLimitPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
@@ -26,6 +27,11 @@ public class InMemoryRateLimitAdapter implements RateLimitPort {
 
   public InMemoryRateLimitAdapter(Clock clock) {
     this.clock = clock;
+  }
+
+  @Override
+  public Optional<Duration> tryAcquire(RateLimitPolicy policy, String subject) {
+    throw new UnsupportedOperationException();
   }
 
   @Override

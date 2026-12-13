@@ -1,5 +1,6 @@
 package com.devcool.application.service.presence;
 
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.port.out.MemberPort;
 import com.devcool.domain.presence.exception.InvalidPresenceQueryException;
 import com.devcool.domain.presence.model.UserPresence;
@@ -32,6 +33,7 @@ public class PresenceQueryService implements GetPresenceQuery {
   private final MemberPort memberPort;
   private final PresencePort presencePort;
   private final UserPort userPort;
+  private final RateLimitPort rateLimitPort;
 
   @Override
   @Transactional(readOnly = true)

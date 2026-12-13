@@ -9,6 +9,7 @@ import com.devcool.domain.channel.port.in.OpenDirectChatUseCase;
 import com.devcool.domain.channel.port.in.command.OpenDirectChatCommand;
 import com.devcool.domain.channel.port.out.ChannelPort;
 import com.devcool.domain.channel.port.out.DirectChatPort;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.model.Member;
 import com.devcool.domain.member.model.enums.MemberType;
 import com.devcool.domain.user.exception.UserNotFoundException;
@@ -37,13 +38,16 @@ public class DirectChatService implements OpenDirectChatUseCase {
   private final DirectChatPort directChatPort;
   private final TransactionOperations transactions;
   private final Clock clock;
+  private final RateLimitPort rateLimitPort;
 
   public DirectChatService(
       UserPort userPort,
       ChannelPort channelPort,
       DirectChatPort directChatPort,
       TransactionOperations transactions,
-      Clock clock) {
+      Clock clock,
+      RateLimitPort rateLimitPort) {
+    this.rateLimitPort = rateLimitPort;
     this.userPort = userPort;
     this.channelPort = channelPort;
     this.directChatPort = directChatPort;

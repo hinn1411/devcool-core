@@ -18,6 +18,9 @@ import com.devcool.domain.channel.model.enums.ChannelType;
 import com.devcool.domain.channel.port.in.command.OpenDirectChatCommand;
 import com.devcool.domain.channel.port.out.ChannelPort;
 import com.devcool.domain.channel.port.out.DirectChatPort;
+import com.devcool.domain.common.RateLimitPolicy;
+import com.devcool.domain.common.RateLimitedException;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.model.Member;
 import com.devcool.domain.member.model.enums.MemberType;
 import com.devcool.domain.user.exception.UserNotFoundException;
@@ -25,6 +28,7 @@ import com.devcool.domain.user.model.User;
 import com.devcool.domain.user.model.enums.UserStatus;
 import com.devcool.domain.user.port.out.UserPort;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -55,6 +59,7 @@ class DirectChatServiceTest {
   @Mock UserPort userPort;
   @Mock ChannelPort channelPort;
   @Mock DirectChatPort directChatPort;
+  @Mock private RateLimitPort rateLimitPort;
   @Captor ArgumentCaptor<Channel> channelCaptor;
 
   private final CountingTransactions transactions = new CountingTransactions();
@@ -62,7 +67,9 @@ class DirectChatServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new DirectChatService(userPort, channelPort, directChatPort, transactions, CLOCK);
+    service =
+        new DirectChatService(
+            userPort, channelPort, directChatPort, transactions, CLOCK, rateLimitPort);
   }
 
   @Test
@@ -107,6 +114,42 @@ class DirectChatServiceTest {
     DirectChat result = service.openDirectChat(new OpenDirectChatCommand(TARGET, CALLER));
 
     assertThat(result).isEqualTo(new DirectChat(CHANNEL, false));
+  }
+
+  /** P4-T13 #6: reopening a DM you already have costs nothing. */
+  @Test
+  void existingDirectChat_doesNotSpendTheNewDmBudget() {
+    when(directChatPort.findChannelId(PAIR)).thenReturn(Optional.of(CHANNEL));
+
+    service.openDirectChat(new OpenDirectChatCommand(CALLER, TARGET));
+
+    verifyNoInteractions(rateLimitPort);
+  }
+
+  /** P4-T13 #6: over 20 new DMs an hour → 429 before any user lookup or insert. */
+  @Test
+  void newDirectChatOverTheBudget_isRateLimited_beforeLookingUpTheTarget() {
+    when(directChatPort.findChannelId(PAIR)).thenReturn(Optional.empty());
+    when(rateLimitPort.tryAcquire(RateLimitPolicy.DIRECT_CHAT, "1"))
+        .thenReturn(Optional.of(Duration.ofMinutes(3)));
+
+    assertThatThrownBy(() -> service.openDirectChat(new OpenDirectChatCommand(CALLER, TARGET)))
+        .isInstanceOfSatisfying(
+            RateLimitedException.class,
+            ex -> assertThat(ex.retryAfter()).isEqualTo(Duration.ofMinutes(3)));
+    verifyNoInteractions(userPort, channelPort);
+    verify(directChatPort, never()).insert(any(), any());
+  }
+
+  /** P4-T13 #6: probing unknown user ids spends the budget too (stops id enumeration). */
+  @Test
+  void unknownTarget_spendsTheNewDmBudget() {
+    when(directChatPort.findChannelId(PAIR)).thenReturn(Optional.empty());
+    when(userPort.findById(TARGET)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.openDirectChat(new OpenDirectChatCommand(CALLER, TARGET)))
+        .isInstanceOf(UserNotFoundException.class);
+    verify(rateLimitPort).tryAcquire(RateLimitPolicy.DIRECT_CHAT, "1");
   }
 
   @Test

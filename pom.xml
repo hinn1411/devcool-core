@@ -31,6 +31,7 @@
         <mapstruct.version>1.5.5.Final</mapstruct.version>
         <!-- SpotBugs analyzer and its annotations move together -->
         <spotbugs.version>4.8.6</spotbugs.version>
+        <bucket4j.version>8.23.0</bucket4j.version>
         <!-- CVE patch overrides of Boot-managed versions (P2-T14); drop once Boot catches up -->
         <jackson-bom.version>2.21.8</jackson-bom.version>
         <netty.version>4.1.139.Final</netty.version>
@@ -73,6 +74,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+        <!-- Token buckets in Valkey, shared by every task (P4-T13); Lettuce from Boot -->
+        <dependency>
+            <groupId>com.bucket4j</groupId>
+            <artifactId>bucket4j_jdk17-lettuce</artifactId>
+            <version>${bucket4j.version}</version>
         </dependency>
         <!-- Health probes for the ALB only; every other endpoint stays unexposed (P1-T10) -->
         <dependency>

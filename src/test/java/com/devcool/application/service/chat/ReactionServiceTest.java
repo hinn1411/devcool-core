@@ -20,6 +20,7 @@ import com.devcool.domain.chat.policy.ReactionPolicy;
 import com.devcool.domain.chat.port.in.command.ReactionCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
 import com.devcool.domain.chat.port.out.ReactionPort;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.port.out.MemberPort;
 import java.time.Clock;
 import java.time.Instant;
@@ -47,6 +48,7 @@ class ReactionServiceTest {
   @Mock private ChannelPort channelPort;
   @Mock private MemberPort memberPort;
   @Mock private ChannelEventPublisher eventPublisher;
+  @Mock private RateLimitPort rateLimitPort;
 
   private ReactionService service;
 
@@ -58,7 +60,8 @@ class ReactionServiceTest {
             messagePort,
             new ChannelAuthorizer(channelPort, memberPort),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            eventPublisher);
+            eventPublisher,
+            rateLimitPort);
   }
 
   @Nested

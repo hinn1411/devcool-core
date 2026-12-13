@@ -11,6 +11,7 @@ import com.devcool.domain.chat.port.in.ReactToMessageUseCase;
 import com.devcool.domain.chat.port.in.command.ReactionCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
 import com.devcool.domain.chat.port.out.ReactionPort;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Clock;
 import java.time.Instant;
@@ -33,13 +34,16 @@ public class ReactionService implements ReactToMessageUseCase {
   private final ChannelAuthorizer channelAuthorizer;
   private final Clock clock;
   private final ChannelEventPublisher eventPublisher;
+  private final RateLimitPort rateLimitPort;
 
   public ReactionService(
       ReactionPort reactionPort,
       MessagePort messagePort,
       ChannelAuthorizer channelAuthorizer,
       Clock clock,
-      ChannelEventPublisher eventPublisher) {
+      ChannelEventPublisher eventPublisher,
+      RateLimitPort rateLimitPort) {
+    this.rateLimitPort = rateLimitPort;
     this.reactionPort = reactionPort;
     this.messagePort = messagePort;
     this.channelAuthorizer = channelAuthorizer;

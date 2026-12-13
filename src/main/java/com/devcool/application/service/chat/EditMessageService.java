@@ -14,6 +14,7 @@ import com.devcool.domain.chat.port.in.EditMessageUseCase;
 import com.devcool.domain.chat.port.in.command.EditMessageCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
 import com.devcool.domain.common.ForbiddenException;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,12 +31,15 @@ public class EditMessageService implements EditMessageUseCase {
   private final ChannelAuthorizer channelAuthorizer;
   private final Clock clock;
   private final ChannelEventPublisher eventPublisher;
+  private final RateLimitPort rateLimitPort;
 
   public EditMessageService(
       MessagePort messagePort,
       ChannelAuthorizer channelAuthorizer,
       Clock clock,
-      ChannelEventPublisher eventPublisher) {
+      ChannelEventPublisher eventPublisher,
+      RateLimitPort rateLimitPort) {
+    this.rateLimitPort = rateLimitPort;
     this.messagePort = messagePort;
     this.channelAuthorizer = channelAuthorizer;
     this.clock = clock;

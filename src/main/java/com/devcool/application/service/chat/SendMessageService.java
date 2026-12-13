@@ -6,6 +6,7 @@ import com.devcool.domain.chat.port.in.SaveMessageUseCase;
 import com.devcool.domain.chat.port.in.SendMessageUseCase;
 import com.devcool.domain.chat.port.in.command.CreateMessageCommand;
 import com.devcool.domain.chat.port.in.command.SendMessageCommand;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ public class SendMessageService implements SendMessageUseCase {
 
   private final ChannelEventPublisher eventPublisher;
   private final SaveMessageUseCase saveMessageUseCase;
+  private final RateLimitPort rateLimitPort;
 
   @Override
   public void sendMessage(SendMessageCommand command, Consumer<SavedMessage> onCommitted) {
