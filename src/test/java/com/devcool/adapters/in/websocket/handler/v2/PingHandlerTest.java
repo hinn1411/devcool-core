@@ -2,15 +2,20 @@ package com.devcool.adapters.in.websocket.handler.v2;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
+import com.devcool.domain.chat.port.in.PingUseCase;
+import com.devcool.domain.common.RateLimitedException;
 import com.devcool.domain.presence.port.in.PresenceUseCase;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +37,7 @@ class PingHandlerTest {
 
   @Mock private WebSocketSession session;
   @Mock private PresenceUseCase presence;
+  @Mock private PingUseCase ping;
 
   private FrameDispatcher dispatcher;
 
@@ -39,7 +45,7 @@ class PingHandlerTest {
   void setUp() {
     FrameWriter writer = new FrameWriter(objectMapper);
     dispatcher =
-        new FrameDispatcher(objectMapper, writer, List.of(new PingHandler(writer, presence)));
+        new FrameDispatcher(objectMapper, writer, List.of(new PingHandler(writer, ping, presence)));
     lenient().when(session.getId()).thenReturn("conn-1");
     Map<String, Object> attributes = new HashMap<>();
     attributes.put(AuthHandshakeInterceptor.ATTR_USER_ID, 7L);
@@ -63,6 +69,28 @@ class PingHandlerTest {
     assertThat(reply.path("type").asText()).isEqualTo("PONG");
     assertThat(reply.path("reqId").asText()).isEqualTo("p-1");
     verify(session, never()).close(any(CloseStatus.class));
+  }
+
+  /** Over budget: NACK RATE_LIMITED, no PONG, no heartbeat. */
+  @Test
+  void throttledPing_nacksRateLimitedWithTheWait_withoutPongOrHeartbeat() throws Exception {
+    doThrow(new RateLimitedException(Duration.ofMillis(4200))).when(ping).ping("conn-1");
+
+    dispatch("{\"v\":2,\"type\":\"PING\",\"reqId\":\"p-1\"}");
+
+    JsonNode reply = onlyReply();
+    assertThat(reply.path("type").asText()).isEqualTo("NACK");
+    assertThat(reply.path("reqId").asText()).isEqualTo("p-1");
+    assertThat(reply.path("payload").path("code").asText()).isEqualTo("RATE_LIMITED");
+    assertThat(reply.path("payload").path("retryAfterMs").asLong()).isEqualTo(4200L);
+    verifyNoInteractions(presence);
+  }
+
+  @Test
+  void ping_takesTheConnectionBudget() throws Exception {
+    dispatch("{\"v\":2,\"type\":\"PING\",\"reqId\":\"p-1\"}");
+
+    verify(ping).ping("conn-1");
   }
 
   /** Brief decision: reqId is required (ADR-0005 rule 1). */

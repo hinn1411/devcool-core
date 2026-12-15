@@ -1,5 +1,6 @@
 package com.devcool.application.service.chat;
 
+import com.devcool.application.service.RateLimits;
 import com.devcool.domain.channel.model.enums.ChannelType;
 import com.devcool.domain.channel.port.out.ChannelPort;
 import com.devcool.domain.chat.exception.MessageNotFoundException;
@@ -10,6 +11,8 @@ import com.devcool.domain.chat.port.in.DeleteMessageUseCase;
 import com.devcool.domain.chat.port.in.command.DeleteMessageCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
 import com.devcool.domain.common.ForbiddenException;
+import com.devcool.domain.common.RateLimitPolicy;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.model.enums.MemberType;
 import com.devcool.domain.member.port.out.MemberPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -31,13 +34,16 @@ public class DeleteMessageService implements DeleteMessageUseCase {
   private final ChannelPort channelPort;
   private final Clock clock;
   private final ChannelEventPublisher eventPublisher;
+  private final RateLimitPort rateLimitPort;
 
   public DeleteMessageService(
       MessagePort messagePort,
       MemberPort memberPort,
       ChannelPort channelPort,
       Clock clock,
-      ChannelEventPublisher eventPublisher) {
+      ChannelEventPublisher eventPublisher,
+      RateLimitPort rateLimitPort) {
+    this.rateLimitPort = rateLimitPort;
     this.messagePort = messagePort;
     this.memberPort = memberPort;
     this.channelPort = channelPort;
@@ -48,6 +54,7 @@ public class DeleteMessageService implements DeleteMessageUseCase {
   @Override
   @Transactional
   public void delete(DeleteMessageCommand command) {
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.DELETE, command.userId());
     DeletableMessage message =
         messagePort
             .findForDelete(command.messageId())

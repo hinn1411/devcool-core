@@ -109,6 +109,16 @@ public class RedisPresenceAdapter implements PresencePort {
     }
   }
 
+  @Override
+  public long countLive(Long userId) {
+    try {
+      Long live = redis.execute(COUNT_LIVE, List.of(connsKey(userId)));
+      return live == null ? 0 : live;
+    } catch (RuntimeException e) {
+      throw new ServiceUnavailableException("Presence store unavailable", e);
+    }
+  }
+
   /** Concurrent single-key calls; Lettuce pipelines them across cluster slots. */
   @Override
   public Set<Long> findOnline(Collection<Long> userIds) {

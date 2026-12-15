@@ -24,6 +24,7 @@ import com.devcool.domain.chat.model.enums.ContentType;
 import com.devcool.domain.chat.port.in.command.EditMessageCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
 import com.devcool.domain.common.ForbiddenException;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.port.out.MemberPort;
 import java.time.Clock;
 import java.time.Duration;
@@ -52,6 +53,7 @@ class EditMessageServiceTest {
   @Mock private ChannelPort channelPort;
   @Mock private MemberPort memberPort;
   @Mock private ChannelEventPublisher eventPublisher;
+  @Mock private RateLimitPort rateLimitPort;
 
   private EditMessageService service;
 
@@ -62,7 +64,8 @@ class EditMessageServiceTest {
             messagePort,
             new ChannelAuthorizer(channelPort, memberPort),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            eventPublisher);
+            eventPublisher,
+            rateLimitPort);
   }
 
   // ---- 1. happy path ---------------------------------------------------------------------------

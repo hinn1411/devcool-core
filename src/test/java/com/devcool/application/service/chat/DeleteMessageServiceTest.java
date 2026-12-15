@@ -19,6 +19,7 @@ import com.devcool.domain.chat.model.MessageDeletedEvent;
 import com.devcool.domain.chat.port.in.command.DeleteMessageCommand;
 import com.devcool.domain.chat.port.out.MessagePort;
 import com.devcool.domain.common.ForbiddenException;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.model.enums.MemberType;
 import com.devcool.domain.member.port.out.MemberPort;
 import java.time.Clock;
@@ -48,6 +49,7 @@ class DeleteMessageServiceTest {
   @Mock private MemberPort memberPort;
   @Mock private ChannelPort channelPort;
   @Mock private ChannelEventPublisher eventPublisher;
+  @Mock private RateLimitPort rateLimitPort;
 
   private DeleteMessageService service;
 
@@ -55,7 +57,12 @@ class DeleteMessageServiceTest {
   void setUp() {
     service =
         new DeleteMessageService(
-            messagePort, memberPort, channelPort, Clock.fixed(NOW, ZoneOffset.UTC), eventPublisher);
+            messagePort,
+            memberPort,
+            channelPort,
+            Clock.fixed(NOW, ZoneOffset.UTC),
+            eventPublisher,
+            rateLimitPort);
   }
 
   // ---- 1. sender -------------------------------------------------------------------------------

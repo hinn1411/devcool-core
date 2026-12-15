@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.devcool.domain.common.ServiceUnavailableException;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.port.out.MemberPort;
 import com.devcool.domain.presence.exception.InvalidPresenceQueryException;
 import com.devcool.domain.presence.model.UserPresence;
@@ -35,6 +36,7 @@ class PresenceQueryServiceTest {
   @Mock private MemberPort memberPort;
   @Mock private PresencePort presencePort;
   @Mock private UserPort userPort;
+  @Mock private RateLimitPort rateLimitPort;
   @InjectMocks private PresenceQueryService service;
 
   @Test

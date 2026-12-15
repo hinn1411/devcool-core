@@ -56,6 +56,17 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     assertThat(redis.opsForZSet().zCard(conns)).isEqualTo(THREADS);
   }
 
+  /** Counts live connections on every node, not expired ones. */
+  @Test
+  void countLive_countsLiveConnectionsOnly() {
+    presence.touchConnection(userId, "a", TTL);
+    presence.touchConnection(userId, "b", TTL);
+    redis.opsForZSet().add(conns, "dead", valkeyNowMillis() - 1_000);
+
+    assertThat(presence.countLive(userId)).isEqualTo(2L);
+    assertThat(presence.countLive(userId + 1)).isZero();
+  }
+
   @Test
   void secondTouchOfLiveConnectionIsNotOnline() {
     assertThat(presence.touchConnection(userId, "a", TTL)).isTrue();

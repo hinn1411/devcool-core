@@ -5,12 +5,15 @@ import com.devcool.adapters.in.web.util.ApiResponseFactory;
 import com.devcool.adapters.in.web.util.HttpErrorMapper;
 import com.devcool.domain.common.DomainException;
 import com.devcool.domain.common.ErrorCode;
+import com.devcool.domain.common.RateLimitedException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authorization.AuthorizationDeniedException;
@@ -30,6 +33,21 @@ public class ApiExceptionHandler {
         .body(
             ApiResponseFactory.error(
                 status, ex.getErrorCode().code(), ex.getMessage(), ex.getDetails()));
+  }
+
+  @ExceptionHandler(RateLimitedException.class)
+  public ResponseEntity<ApiErrorResponse> handleRateLimited(RateLimitedException ex) {
+    HttpStatus status = HttpErrorMapper.toHttpStatus(ex.getErrorCode());
+    return ResponseEntity.status(status)
+        .header(HttpHeaders.RETRY_AFTER, retryAfterSeconds(ex.retryAfter()))
+        .body(
+            ApiResponseFactory.error(
+                status, ex.getErrorCode().code(), ex.getMessage(), ex.getDetails()));
+  }
+
+  /** Whole seconds (RFC 9110), rounded up, at least 1. */
+  private static String retryAfterSeconds(Duration wait) {
+    return String.valueOf(Math.max(1, Math.ceilDiv(wait.toMillis(), 1000)));
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -1,5 +1,8 @@
 package com.devcool.application.service.presence;
 
+import com.devcool.application.service.RateLimits;
+import com.devcool.domain.common.RateLimitPolicy;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.port.out.MemberPort;
 import com.devcool.domain.presence.exception.InvalidPresenceQueryException;
 import com.devcool.domain.presence.model.UserPresence;
@@ -32,10 +35,12 @@ public class PresenceQueryService implements GetPresenceQuery {
   private final MemberPort memberPort;
   private final PresencePort presencePort;
   private final UserPort userPort;
+  private final RateLimitPort rateLimitPort;
 
   @Override
   @Transactional(readOnly = true)
   public List<UserPresence> byUserIds(Long callerId, List<Long> userIds) {
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.PRESENCE_QUERY, callerId);
     if (userIds == null || userIds.isEmpty() || userIds.size() > MAX_IDS) {
       throw new InvalidPresenceQueryException("userIds must hold 1 to " + MAX_IDS + " ids");
     }

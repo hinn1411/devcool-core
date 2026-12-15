@@ -19,6 +19,7 @@ import com.devcool.domain.chat.port.in.SaveMessageUseCase;
 import com.devcool.domain.chat.port.in.command.CreateMessageCommand;
 import com.devcool.domain.chat.port.in.command.SendMessageCommand;
 import com.devcool.domain.chat.port.out.RealtimeBackplanePort;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
@@ -40,11 +41,14 @@ class SendMessageServiceTest {
 
   @Mock private RealtimeBackplanePort backplane;
   @Mock private SaveMessageUseCase saveMessageUseCase;
+  @Mock private RateLimitPort rateLimitPort;
   private SendMessageService service;
 
   @BeforeEach
   void setUp() {
-    service = new SendMessageService(new ChannelEventPublisher(backplane), saveMessageUseCase);
+    service =
+        new SendMessageService(
+            new ChannelEventPublisher(backplane), saveMessageUseCase, rateLimitPort);
   }
 
   @SuppressWarnings("unchecked")

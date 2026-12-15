@@ -1,7 +1,10 @@
 package com.devcool.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -9,6 +12,10 @@ import static org.mockito.Mockito.when;
 
 import com.devcool.domain.auth.model.Ticket;
 import com.devcool.domain.auth.port.out.TicketPort;
+import com.devcool.domain.common.RateLimitPolicy;
+import com.devcool.domain.common.RateLimitedException;
+import com.devcool.domain.common.port.out.RateLimitPort;
+import com.devcool.domain.presence.port.out.PresencePort;
 import com.devcool.domain.user.model.User;
 import com.devcool.domain.user.model.enums.UserStatus;
 import com.devcool.domain.user.port.out.UserPort;
@@ -21,6 +28,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -35,6 +43,8 @@ class TicketServiceTest {
 
   @Mock TicketPort ticketPort;
   @Mock UserPort userPort;
+  @Mock PresencePort presencePort;
+  @Mock RateLimitPort rateLimitPort;
   @InjectMocks TicketService service;
 
   @Test
@@ -55,6 +65,48 @@ class TicketServiceTest {
     ArgumentCaptor<String> stored = ArgumentCaptor.forClass(String.class);
     verify(ticketPort, times(2)).store(stored.capture(), eq(USER_ID), eq(Ticket.TTL));
     assertThat(stored.getAllValues()).containsExactly(first, second);
+  }
+
+  @Test
+  void issueOverTheTicketBudget_isRateLimited_andStoresNothing() {
+    when(rateLimitPort.tryAcquire(RateLimitPolicy.TICKET, "7"))
+        .thenReturn(Optional.of(Duration.ofSeconds(3)));
+
+    assertThatThrownBy(() -> service.issue(USER_ID))
+        .isInstanceOfSatisfying(
+            RateLimitedException.class,
+            ex -> assertThat(ex.retryAfter()).isEqualTo(Duration.ofSeconds(3)));
+    verifyNoInteractions(ticketPort, presencePort);
+  }
+
+  @Test
+  void issueAtTheConnectionCap_isRateLimited_andStoresNothing() {
+    when(presencePort.countLive(USER_ID)).thenReturn(10L);
+
+    assertThatThrownBy(() -> service.issue(USER_ID))
+        .isInstanceOfSatisfying(
+            RateLimitedException.class, ex -> assertThat(ex.retryAfter()).isPositive());
+    verifyNoInteractions(ticketPort);
+  }
+
+  @Test
+  void issueBelowTheConnectionCap_storesTheTicket() {
+    when(presencePort.countLive(USER_ID)).thenReturn(9L);
+
+    Ticket ticket = service.issue(USER_ID);
+
+    verify(presencePort).countLive(USER_ID);
+    verify(ticketPort).store(ticket.value(), USER_ID, Ticket.TTL);
+  }
+
+  @Test
+  void issue_checksTheBudgetBeforeCountingConnections() {
+    service.issue(USER_ID);
+
+    InOrder order = inOrder(rateLimitPort, presencePort, ticketPort);
+    order.verify(rateLimitPort).tryAcquire(RateLimitPolicy.TICKET, "7");
+    order.verify(presencePort).countLive(USER_ID);
+    order.verify(ticketPort).store(any(), eq(USER_ID), eq(Ticket.TTL));
   }
 
   @Test

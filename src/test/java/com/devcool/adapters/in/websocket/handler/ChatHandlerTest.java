@@ -33,6 +33,7 @@ import com.devcool.domain.chat.model.ClientMsgId;
 import com.devcool.domain.chat.model.SavedMessage;
 import com.devcool.domain.chat.port.in.ChannelSubscriptionUseCase;
 import com.devcool.domain.chat.port.in.ConnectionLifecycleUseCase;
+import com.devcool.domain.chat.port.in.PingUseCase;
 import com.devcool.domain.chat.port.in.SendMessageUseCase;
 import com.devcool.domain.chat.port.in.command.ConnectCommand;
 import com.devcool.domain.chat.port.in.command.DisconnectCommand;
@@ -80,6 +81,7 @@ class ChatHandlerTest {
   @Mock private SendMessageUseCase sendMessageUseCase;
   @Mock private WebSocketSession session;
   @Mock private PresenceUseCase presence;
+  @Mock private PingUseCase ping;
 
   private ChatHandler handler;
 
@@ -431,7 +433,7 @@ class ChatHandlerTest {
         connections,
         writer,
         List.of(
-            new PingAction(writer, presence),
+            new PingAction(writer, ping, presence),
             new SubscribeAction(writer, subscriptions),
             new UnsubscribeAction(writer, subscriptions),
             new SendMessageAction(writer, sendMessageUseCase)),
