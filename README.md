@@ -4,6 +4,7 @@ A real-time chat and collaboration platform backend built with **Spring Boot 3.5
 
 ## Table of Contents
 
+- [System Architecture](#system-architecture)
 - [Highlights](#highlights)
 - [Tech Stack](#tech-stack)
 - [Hexagonal Architecture](#hexagonal-architecture)
@@ -11,6 +12,54 @@ A real-time chat and collaboration platform backend built with **Spring Boot 3.5
 - [Local Development](#local-development)
 - [Running Tests](#running-tests)
 - [API Docs](#api-docs)
+
+---
+
+## System Architecture
+
+The target design at the end of the roadmap: one Spring Boot image runs as two services, `api` (REST and WebSocket) and `worker` (background jobs). Details and trade-offs: [`docs/plans/architecture/01-system-architecture.md`](docs/plans/architecture/01-system-architecture.md).
+
+```mermaid
+flowchart TB
+  subgraph Client
+    SPA[React SPA]
+  end
+
+  subgraph Edge[AWS edge]
+    CF[CloudFront]
+    S3SPA[(S3 web app)]
+    ALB[Load balancer]
+  end
+
+  subgraph VPC[Private network, 2 AZs]
+    API[Api service]
+    WRK[Worker service]
+    AUR[(Aurora Serverless)]
+    VAL[(Valkey Serverless)]
+  end
+
+  subgraph Managed[AWS managed services]
+    SNS[[SNS events]]
+    SQSI[[SQS indexer + DLQ]]
+    SQSN[[SQS notifier + DLQ]]
+    S3M[(S3 media)]
+    BR[Bedrock]
+  end
+
+  SPA --> CF
+  CF -->|static, cached| S3SPA
+  CF -->|"/api, /ws"| ALB
+  ALB --> API
+  API --> AUR
+  API <--> VAL
+  API --> S3M
+  API --> BR
+  WRK --> AUR
+  WRK --> SNS
+  SNS --> SQSI --> WRK
+  SNS --> SQSN --> WRK
+  WRK --> BR
+```
 
 ---
 
