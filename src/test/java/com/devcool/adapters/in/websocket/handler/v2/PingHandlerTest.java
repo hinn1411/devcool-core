@@ -71,10 +71,10 @@ class PingHandlerTest {
     verify(session, never()).close(any(CloseStatus.class));
   }
 
-  /** P4-T13 #2: over the PING budget → NACK RATE_LIMITED{retryAfterMs}, no PONG, no heartbeat. */
+  /** Over budget: NACK RATE_LIMITED, no PONG, no heartbeat. */
   @Test
   void throttledPing_nacksRateLimitedWithTheWait_withoutPongOrHeartbeat() throws Exception {
-    doThrow(new RateLimitedException(Duration.ofMillis(4200))).when(ping).ping(7L, "conn-1");
+    doThrow(new RateLimitedException(Duration.ofMillis(4200))).when(ping).ping("conn-1");
 
     dispatch("{\"v\":2,\"type\":\"PING\",\"reqId\":\"p-1\"}");
 
@@ -86,12 +86,11 @@ class PingHandlerTest {
     verifyNoInteractions(presence);
   }
 
-  /** P4-T13 #2: the budget is taken per connection, before the PONG. */
   @Test
   void ping_takesTheConnectionBudget() throws Exception {
     dispatch("{\"v\":2,\"type\":\"PING\",\"reqId\":\"p-1\"}");
 
-    verify(ping).ping(7L, "conn-1");
+    verify(ping).ping("conn-1");
   }
 
   /** Brief decision: reqId is required (ADR-0005 rule 1). */

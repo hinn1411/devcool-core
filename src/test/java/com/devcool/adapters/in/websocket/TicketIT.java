@@ -51,6 +51,31 @@ class TicketIT extends AbstractWsIT {
           .andExpect(jsonPath("$.data.expiresIn").value(30));
     }
 
+    /** 20 tickets a minute per user, then 429 + Retry-After. */
+    @Test
+    void overTheTicketBudget_is429WithRetryAfter() throws Exception {
+      Account alice = signUp("tkrl");
+      List<Integer> statuses = new ArrayList<>();
+      String retryAfter = null;
+      // 25, not 21: refill may return a token while these run.
+      for (int i = 0; i < 25; i++) {
+        var response =
+            mvc.perform(
+                    post("/api/v1/ws/ticket")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + alice.accessToken()))
+                .andReturn()
+                .getResponse();
+        statuses.add(response.getStatus());
+        if (retryAfter == null && response.getStatus() == 429) {
+          retryAfter = response.getHeader(HttpHeaders.RETRY_AFTER);
+        }
+      }
+
+      assertThat(statuses.subList(0, 20)).containsOnly(200);
+      assertThat(retryAfter).as("no 429 in 25 issues").isNotNull();
+      assertThat(Integer.parseInt(retryAfter)).isPositive();
+    }
+
     @Test
     void issueRejectsMissingBearer() throws Exception {
       mvc.perform(post("/api/v1/ws/ticket")).andExpect(status().isUnauthorized());

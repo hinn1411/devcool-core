@@ -67,7 +67,6 @@ class TicketServiceTest {
     assertThat(stored.getAllValues()).containsExactly(first, second);
   }
 
-  /** P4-T13 #5: over 20 issues a minute → 429 with the wait, nothing stored. */
   @Test
   void issueOverTheTicketBudget_isRateLimited_andStoresNothing() {
     when(rateLimitPort.tryAcquire(RateLimitPolicy.TICKET, "7"))
@@ -80,7 +79,6 @@ class TicketServiceTest {
     verifyNoInteractions(ticketPort, presencePort);
   }
 
-  /** P4-T13 #5: a user already holding 10 live connections gets no 11th ticket. */
   @Test
   void issueAtTheConnectionCap_isRateLimited_andStoresNothing() {
     when(presencePort.countLive(USER_ID)).thenReturn(10L);
@@ -101,7 +99,6 @@ class TicketServiceTest {
     verify(ticketPort).store(ticket.value(), USER_ID, Ticket.TTL);
   }
 
-  /** The cheap per-user budget runs before the Valkey count. */
   @Test
   void issue_checksTheBudgetBeforeCountingConnections() {
     service.issue(USER_ID);

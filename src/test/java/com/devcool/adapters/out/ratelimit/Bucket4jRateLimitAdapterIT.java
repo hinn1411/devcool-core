@@ -14,16 +14,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
-/** P4-T13 Done when #1: real token buckets in Valkey, shared by every adapter (= every task). */
+/** Real buckets in Valkey; each adapter instance stands for one task. */
 class Bucket4jRateLimitAdapterIT extends AbstractIntegrationTest {
 
-  /** Refill so slow that a burst count is exact however slow the machine is. */
+  /** Slow refill keeps burst counts exact on a slow machine. */
   private static final RateLimitProperties.Limit BURST_20 =
       new RateLimitProperties.Limit(20, 20, Duration.ofHours(1));
 
@@ -38,16 +42,17 @@ class Bucket4jRateLimitAdapterIT extends AbstractIntegrationTest {
 
   @BeforeEach
   void freshKeys() {
-    // The container is reused across runs: never collide with an earlier run's buckets.
+    // The container is reused across runs.
     prefix = "rl-it-" + UUID.randomUUID() + ":";
     properties =
         new RateLimitProperties(
             prefix,
             Duration.ofMillis(500),
             Duration.ofSeconds(5),
-            Map.of(
-                RateLimitPolicy.SEND, BURST_20,
-                RateLimitPolicy.PING, ONE_PER_300_MS));
+            RateLimitPropertiesFixture.allPolicies(
+                Map.of(
+                    RateLimitPolicy.SEND, BURST_20,
+                    RateLimitPolicy.PING, ONE_PER_300_MS)));
   }
 
   @Test
@@ -64,7 +69,6 @@ class Bucket4jRateLimitAdapterIT extends AbstractIntegrationTest {
         .allSatisfy(wait -> assertThat(wait).hasValueSatisfying(w -> assertThat(w).isPositive()));
   }
 
-  /** Two tasks, one user: 10 + 10 spend the shared bucket, so the 21st is refused on either. */
   @Test
   void twoNodes_shareOneUserBucket() {
     Bucket4jRateLimitAdapter nodeA = adapter("node-a");
@@ -79,7 +83,6 @@ class Bucket4jRateLimitAdapterIT extends AbstractIntegrationTest {
     assertThat(nodeB.tryAcquire(RateLimitPolicy.SEND, "7")).isPresent();
   }
 
-  /** Tomcat ids repeat across nodes: connection "1" on node A and on node B are two budgets. */
   @Test
   void sameConnectionIdOnTwoNodes_hasTwoBudgets() {
     Bucket4jRateLimitAdapter nodeA = adapter("node-a");
@@ -101,7 +104,37 @@ class Bucket4jRateLimitAdapterIT extends AbstractIntegrationTest {
         .until(() -> adapter.tryAcquire(RateLimitPolicy.PING, "conn-9").isEmpty());
   }
 
-  /** Replaces forgetConnection: a closed connection's bucket expires on its own. */
+  /** Parallel CAS writes never double-spend a token. */
+  @Test
+  void parallelHammerOnOneKey_neverExceedsTheBucket() throws Exception {
+    Bucket4jRateLimitAdapter nodeA = adapter("node-a");
+    Bucket4jRateLimitAdapter nodeB = adapter("node-b");
+    // Connect first: calls racing the lazy connect are allowed by design.
+    nodeA.tryAcquire(RateLimitPolicy.SEND, "warm-up");
+    nodeB.tryAcquire(RateLimitPolicy.SEND, "warm-up");
+    CountDownLatch start = new CountDownLatch(1);
+    List<Future<Optional<Duration>>> results = new ArrayList<>();
+    try (ExecutorService pool = Executors.newFixedThreadPool(40)) {
+      for (int i = 0; i < 40; i++) {
+        Bucket4jRateLimitAdapter node = i % 2 == 0 ? nodeA : nodeB;
+        results.add(
+            pool.submit(
+                () -> {
+                  start.await();
+                  return node.tryAcquire(RateLimitPolicy.SEND, "hammer");
+                }));
+      }
+      start.countDown();
+      long allowed = 0;
+      for (Future<Optional<Duration>> result : results) {
+        if (result.get().isEmpty()) {
+          allowed++;
+        }
+      }
+      assertThat(allowed).isLessThanOrEqualTo(20);
+    }
+  }
+
   @Test
   void bucketKey_expiresOnItsOwn() {
     adapter("node-a").tryAcquire(RateLimitPolicy.PING, "conn-ttl");

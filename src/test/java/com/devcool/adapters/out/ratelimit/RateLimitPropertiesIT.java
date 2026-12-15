@@ -8,7 +8,7 @@ import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** P4-T13 D3: every policy has a budget in application.properties; a missing one would allow. */
+/** Dashed keys in application.properties bind to their policy. */
 class RateLimitPropertiesIT extends AbstractIntegrationTest {
 
   @Autowired RateLimitProperties properties;

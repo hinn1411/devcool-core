@@ -10,14 +10,10 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** P4-T13 over a real socket: the SEND budget (10/s, burst 20) is enforced per user. */
+/** SEND budget (10/s, burst 20) over a real socket. */
 class WsRateLimitIT extends AbstractWsIT {
 
-  /**
-   * Done when #2. 40 SENDs back to back: the first 20 spend the burst and are ACKed; later ones are
-   * NACKed RATE_LIMITED with a wait of at most one refill (100 ms). 40, not 21: a slow machine may
-   * refill a few tokens while they run. The socket stays usable.
-   */
+  /** 40, not 21: a slow machine may refill a few tokens meanwhile. The socket stays open. */
   @Test
   void sendBurst_overTwenty_isNackedRateLimited_withRetryAfterMs() throws Exception {
     Account sender = signUp("rls");

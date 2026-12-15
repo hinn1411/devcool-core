@@ -29,16 +29,23 @@ public class ApiExceptionHandler {
   @ExceptionHandler(DomainException.class)
   public ResponseEntity<ApiErrorResponse> handleDomainException(DomainException ex) {
     HttpStatus status = HttpErrorMapper.toHttpStatus(ex.getErrorCode());
-    ResponseEntity.BodyBuilder response = ResponseEntity.status(status);
-    if (ex instanceof RateLimitedException rateLimited) {
-      response.header(HttpHeaders.RETRY_AFTER, retryAfterSeconds(rateLimited.retryAfter()));
-    }
-    return response.body(
-        ApiResponseFactory.error(
-            status, ex.getErrorCode().code(), ex.getMessage(), ex.getDetails()));
+    return ResponseEntity.status(status)
+        .body(
+            ApiResponseFactory.error(
+                status, ex.getErrorCode().code(), ex.getMessage(), ex.getDetails()));
   }
 
-  /** Whole seconds (RFC 9110 §10.2.3), rounded up and at least 1, so a retry is never early. */
+  @ExceptionHandler(RateLimitedException.class)
+  public ResponseEntity<ApiErrorResponse> handleRateLimited(RateLimitedException ex) {
+    HttpStatus status = HttpErrorMapper.toHttpStatus(ex.getErrorCode());
+    return ResponseEntity.status(status)
+        .header(HttpHeaders.RETRY_AFTER, retryAfterSeconds(ex.retryAfter()))
+        .body(
+            ApiResponseFactory.error(
+                status, ex.getErrorCode().code(), ex.getMessage(), ex.getDetails()));
+  }
+
+  /** Whole seconds (RFC 9110), rounded up, at least 1. */
   private static String retryAfterSeconds(Duration wait) {
     return String.valueOf(Math.max(1, Math.ceilDiv(wait.toMillis(), 1000)));
   }

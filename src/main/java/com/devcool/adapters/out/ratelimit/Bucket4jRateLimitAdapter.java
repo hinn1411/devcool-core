@@ -17,10 +17,7 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Token buckets in Valkey via Bucket4j, shared by every task (P4-T13). Fails open (D2): limits
- * protect capacity, they never decide correctness, so an unreachable Valkey allows the action.
- */
+/** Bucket4j token buckets in Valkey, shared by every task. Fails open: Valkey down = allowed. */
 @SuppressFBWarnings(
     value = "EI_EXPOSE_REP2",
     justification = "Spring injects the shared Clock; not owned state")
@@ -39,7 +36,7 @@ public class Bucket4jRateLimitAdapter implements RateLimitPort {
   private final String nodeId;
   private final Clock clock;
 
-  /** One thread connects; the others allow at once rather than wait on it. */
+  /** One thread connects; the others allow instead of waiting. */
   private final ReentrantLock connecting = new ReentrantLock();
 
   private volatile ProxyManager<String> proxyManager;
@@ -62,10 +59,6 @@ public class Bucket4jRateLimitAdapter implements RateLimitPort {
   @Override
   public Optional<Duration> tryAcquire(RateLimitPolicy policy, String subject) {
     BucketConfiguration bucket = buckets.get(policy);
-    if (bucket == null) {
-      warnAtMostEvery10s("No rate limit configured for {}: allowed", policy, null);
-      return Optional.empty();
-    }
     ProxyManager<String> manager = connectedOrNull();
     if (manager == null) {
       return Optional.empty();
@@ -76,7 +69,7 @@ public class Bucket4jRateLimitAdapter implements RateLimitPort {
       if (probe.isConsumed()) {
         return Optional.empty();
       }
-      // Rounded up: a client that waits exactly this long is never early.
+      // Rounded up, so a retry after this wait is never early.
       long waitMs = Math.ceilDiv(probe.getNanosToWaitForRefill(), NANOS_PER_MILLI);
       return Optional.of(Duration.ofMillis(waitMs));
     } catch (RuntimeException e) {
@@ -85,13 +78,13 @@ public class Bucket4jRateLimitAdapter implements RateLimitPort {
     }
   }
 
-  /** Connection ids repeat across nodes (Tomcat), so their keys carry the node id. */
+  /** Connection ids repeat across nodes, so their keys carry the node id. */
   private String key(RateLimitPolicy policy, String subject) {
     String scope = policy.scope() == RateLimitPolicy.Scope.CONNECTION ? nodeId + ":" : "";
     return keyPrefix + policy.name() + ":" + scope + subject;
   }
 
-  /** Lazy, so startup never needs Valkey; after a failure, no new attempt for the backoff. */
+  /** Lazy, so startup never needs Valkey; a failed connect waits out the backoff. */
   private ProxyManager<String> connectedOrNull() {
     ProxyManager<String> current = proxyManager;
     if (current != null || clock.millis() < nextConnectAtMs || !connecting.tryLock()) {
@@ -111,16 +104,12 @@ public class Bucket4jRateLimitAdapter implements RateLimitPort {
     }
   }
 
-  /** A Valkey outage hits every frame: one line per 10 s, not one per frame. */
+  /** An outage hits every frame: one line per 10 s. */
   private void warnAtMostEvery10s(String message, Object arg, RuntimeException e) {
     long now = clock.millis();
     long last = lastWarnAtMs.get();
     if (now - last >= WARN_EVERY_MS && lastWarnAtMs.compareAndSet(last, now)) {
-      if (e == null) {
-        log.warn(message, arg);
-      } else {
-        log.warn(message + ": {}", arg, e.toString());
-      }
+      log.warn(message + ": {}", arg, e.toString());
     }
   }
 

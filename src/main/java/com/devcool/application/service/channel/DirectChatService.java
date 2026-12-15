@@ -77,7 +77,7 @@ public class DirectChatService implements OpenDirectChatUseCase {
     if (channelId.isPresent()) {
       return new DirectChat(channelId.get(), false);
     }
-    // Only a miss costs a token: creates and failed lookups alike, so probing ids is bounded.
+    // Only a miss costs a token, so probing user ids is bounded.
     RateLimits.acquire(rateLimitPort, RateLimitPolicy.DIRECT_CHAT, command.callerId());
 
     User target = requireActive(command.targetUserId());

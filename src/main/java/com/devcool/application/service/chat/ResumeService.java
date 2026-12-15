@@ -36,7 +36,7 @@ public class ResumeService implements ResumeChannelQuery {
   @Override
   @Transactional(readOnly = true)
   public ResumeResult resume(ResumeCommand command) {
-    // Per channel first: rapid resumes of one channel don't drain the user's budget.
+    // Channel first, so one noisy channel doesn't drain the user budget.
     RateLimits.acquire(
         rateLimitPort,
         RateLimitPolicy.RESUME_CHANNEL,

@@ -112,7 +112,7 @@ The code stays one Maven module. New capabilities follow the existing pattern (`
 | `RealtimeBackplanePort` | `RedisBackplaneAdapter` | P4 |
 | `PresencePort` | `RedisPresenceAdapter` (typing reuses `RealtimeBackplanePort`, P4-T12) | P4 |
 | `WsTicketPort` | `RedisWsTicketAdapter` | P4 |
-| `RateLimitPort` | `Bucket4jRedisAdapter` | P4/P8 |
+| `RateLimitPort` | `Bucket4jRateLimitAdapter` | P4/P8 |
 | `OutboxPort` | `JpaOutboxAdapter` | P6 |
 | `EventPublisherPort` | `SnsEventPublisherAdapter` | P6 |
 | `EmbeddingPort`, `LlmStreamingPort` | `BedrockEmbeddingAdapter`, `BedrockChatAdapter` (Spring AI) | P8 |

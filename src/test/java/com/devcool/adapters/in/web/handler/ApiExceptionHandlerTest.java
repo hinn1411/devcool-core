@@ -96,11 +96,11 @@ class ApiExceptionHandlerTest {
     assertThat(response.getBody().getCode()).isEqualTo(ErrorCode.FORBIDDEN.code());
   }
 
-  /** P4-T13 #2: a 429 tells the client when to retry, in whole seconds rounded up (RFC 9110). */
+  /** Retry-After in whole seconds, rounded up. */
   @Test
   void rateLimited_returns429WithRetryAfterRoundedUp() {
     ResponseEntity<ApiErrorResponse> response =
-        handler.handleDomainException(new RateLimitedException(Duration.ofMillis(1500)));
+        handler.handleRateLimited(new RateLimitedException(Duration.ofMillis(1500)));
 
     assertThat(response.getStatusCode().value()).isEqualTo(429);
     assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("2");
@@ -111,7 +111,7 @@ class ApiExceptionHandlerTest {
   @Test
   void rateLimited_subSecondWait_stillSaysAtLeastOneSecond() {
     ResponseEntity<ApiErrorResponse> response =
-        handler.handleDomainException(new RateLimitedException(Duration.ofMillis(1)));
+        handler.handleRateLimited(new RateLimitedException(Duration.ofMillis(1)));
 
     assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
   }

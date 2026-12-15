@@ -109,7 +109,6 @@ public class RedisPresenceAdapter implements PresencePort {
     }
   }
 
-  /** Concurrent single-key calls; Lettuce pipelines them across cluster slots. */
   @Override
   public long countLive(Long userId) {
     try {
@@ -120,6 +119,7 @@ public class RedisPresenceAdapter implements PresencePort {
     }
   }
 
+  /** Concurrent single-key calls; Lettuce pipelines them across cluster slots. */
   @Override
   public Set<Long> findOnline(Collection<Long> userIds) {
     try {

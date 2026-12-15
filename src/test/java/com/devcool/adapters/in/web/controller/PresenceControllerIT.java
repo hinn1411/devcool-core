@@ -107,12 +107,12 @@ class PresenceControllerIT extends AbstractIntegrationTest {
         .andExpect(status().isUnauthorized());
   }
 
-  /** P4-T13 #2: 60 pulls a minute per user, then 429 + Retry-After; the first 60 all pass. */
+  /** 60 pulls a minute per user, then 429 + Retry-After. */
   @Test
   void overTheBudget_is429WithRetryAfter() throws Exception {
     List<Integer> statuses = new ArrayList<>();
     MvcResult firstRefused = null;
-    // 70, not 61: greedy refill (1/s) may hand back a token or two while these run.
+    // 70, not 61: refill may return a token while these run.
     for (int i = 0; i < 70; i++) {
       MvcResult result = pull(alice, String.valueOf(bob)).andReturn();
       statuses.add(result.getResponse().getStatus());

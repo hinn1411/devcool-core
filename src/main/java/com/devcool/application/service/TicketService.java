@@ -27,10 +27,10 @@ public class TicketService implements IssueTicketUseCase, RedeemTicketUseCase {
 
   private static final int TICKET_BYTES = 32;
 
-  /** Per user, on every node (P4-T13 D3). */
+  /** Per user, across all nodes. */
   static final int MAX_LIVE_CONNECTIONS = 10;
 
-  /** A crashed tab's connection expires within the presence TTL (60 s), freeing a slot. */
+  /** A crashed tab's connection expires within the presence TTL (60 s). */
   static final Duration CAP_RETRY_AFTER = Duration.ofSeconds(60);
 
   private static final Pattern TICKET_FORMAT = Pattern.compile("[A-Za-z0-9_-]{43}");
@@ -44,7 +44,6 @@ public class TicketService implements IssueTicketUseCase, RedeemTicketUseCase {
 
   @Override
   public Ticket issue(Long userId) {
-    // Budget first: it's one Valkey call, and it bounds tickets minted ahead of connecting.
     RateLimits.acquire(rateLimitPort, RateLimitPolicy.TICKET, userId);
     if (presencePort.countLive(userId) >= MAX_LIVE_CONNECTIONS) {
       throw new RateLimitedException(CAP_RETRY_AFTER);

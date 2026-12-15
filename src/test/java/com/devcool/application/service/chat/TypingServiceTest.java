@@ -26,7 +26,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** P4-T12 + P4-T13: connection budget → user budget → membership → publish; never persisted. */
+/** Connection budget → user budget → membership → publish; never persisted. */
 @ExtendWith(MockitoExtension.class)
 class TypingServiceTest {
 
@@ -47,7 +47,6 @@ class TypingServiceTest {
     verifyNoMoreInteractions(channelEventPublisher);
   }
 
-  /** P4-T13 #4: a throttled connection costs no DB query and doesn't spend the user budget. */
   @Test
   void overTheConnectionBudget_isRateLimited_beforeTheUserBudgetAndMembership() {
     when(rateLimitPort.tryAcquire(RateLimitPolicy.TYPING_CONNECTION, "conn-1"))
@@ -61,7 +60,6 @@ class TypingServiceTest {
     verifyNoInteractions(channelAuthorizer, channelEventPublisher);
   }
 
-  /** P4-T13 #4: ten tabs of one user can't type ten times as often. */
   @Test
   void overTheUserBudget_isRateLimited_withoutMembershipQueryOrPublish() {
     when(rateLimitPort.tryAcquire(RateLimitPolicy.TYPING_CONNECTION, "conn-1"))
@@ -76,7 +74,6 @@ class TypingServiceTest {
     verifyNoInteractions(channelAuthorizer, channelEventPublisher);
   }
 
-  /** Done when #3: the cheap checks guard the DB. */
   @Test
   void bothBudgetsRunBeforeTheMembershipQuery() {
     service.typing(COMMAND);

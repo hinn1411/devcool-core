@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.devcool.domain.common.RateLimitPolicy;
@@ -25,7 +23,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** P4-T13: key layout, wait rounding and fail open; the Bucket4j boundary is mocked. */
 @ExtendWith(MockitoExtension.class)
 class Bucket4jRateLimitAdapterTest {
 
@@ -34,13 +31,14 @@ class Bucket4jRateLimitAdapterTest {
           "rl:",
           Duration.ofMillis(200),
           Duration.ofSeconds(5),
-          Map.of(
-              RateLimitPolicy.SEND,
-              new RateLimitProperties.Limit(20, 10, Duration.ofSeconds(1)),
-              RateLimitPolicy.TYPING_CONNECTION,
-              new RateLimitProperties.Limit(1, 1, Duration.ofSeconds(2)),
-              RateLimitPolicy.RESUME_CHANNEL,
-              new RateLimitProperties.Limit(5, 1, Duration.ofSeconds(2))));
+          RateLimitPropertiesFixture.allPolicies(
+              Map.of(
+                  RateLimitPolicy.SEND,
+                  new RateLimitProperties.Limit(20, 10, Duration.ofSeconds(1)),
+                  RateLimitPolicy.TYPING_CONNECTION,
+                  new RateLimitProperties.Limit(1, 1, Duration.ofSeconds(2)),
+                  RateLimitPolicy.RESUME_CHANNEL,
+                  new RateLimitProperties.Limit(5, 1, Duration.ofSeconds(2)))));
 
   @Mock private ProxyManager<String> proxyManager;
   @Mock private BucketProxy bucket;
@@ -51,7 +49,6 @@ class Bucket4jRateLimitAdapterTest {
     return new Bucket4jRateLimitAdapter(factory, PROPERTIES, "node-a", clock);
   }
 
-  /** Done when #1: a user budget is keyed by policy and user id only, so every task shares it. */
   @Test
   void userPolicy_isKeyedByPolicyAndUser_andAllowsWhenConsumed() {
     when(proxyManager.getProxy(eq("rl:SEND:7"), any())).thenReturn(bucket);
@@ -60,7 +57,6 @@ class Bucket4jRateLimitAdapterTest {
     assertThat(adapter(() -> proxyManager).tryAcquire(RateLimitPolicy.SEND, "7")).isEmpty();
   }
 
-  /** Tomcat connection ids are unique per node only: the node id keeps two nodes' "1" apart. */
   @Test
   void connectionPolicy_keyCarriesTheNodeId() {
     when(proxyManager.getProxy(eq("rl:TYPING_CONNECTION:node-a:conn-1"), any())).thenReturn(bucket);
@@ -79,7 +75,6 @@ class Bucket4jRateLimitAdapterTest {
         .isEmpty();
   }
 
-  /** Done when #2: the wait is rounded up, so a client retrying after it is never early. */
   @Test
   void rejected_returnsTheRefillWait_roundedUpToTheMillisecond() {
     when(proxyManager.getProxy(eq("rl:SEND:7"), any())).thenReturn(bucket);
@@ -90,7 +85,6 @@ class Bucket4jRateLimitAdapterTest {
         .contains(Duration.ofMillis(100));
   }
 
-  /** Done when #7 (D2): Valkey errors or timeouts allow the action. */
   @Test
   void valkeyFailure_allowsTheAction() {
     when(proxyManager.getProxy(anyString(), any())).thenReturn(bucket);
@@ -100,7 +94,6 @@ class Bucket4jRateLimitAdapterTest {
     assertThat(adapter(() -> proxyManager).tryAcquire(RateLimitPolicy.SEND, "7")).isEmpty();
   }
 
-  /** Done when #7: startup never needs Valkey; a failed connect allows and backs off. */
   @Test
   void failedConnect_allows_andIsNotRetriedUntilTheBackoffHasPassed() {
     AtomicInteger attempts = new AtomicInteger();
@@ -121,7 +114,6 @@ class Bucket4jRateLimitAdapterTest {
     assertThat(attempts).hasValue(2);
   }
 
-  /** The connection is opened lazily, once: not in the constructor, not per call. */
   @Test
   void connectsOnFirstUse_once() {
     AtomicInteger attempts = new AtomicInteger();
@@ -140,13 +132,6 @@ class Bucket4jRateLimitAdapterTest {
     adapter.tryAcquire(RateLimitPolicy.SEND, "7");
 
     assertThat(attempts).hasValue(1);
-  }
-
-  /** A policy missing from the configuration is a wiring bug: allow, don't break the frame. */
-  @Test
-  void unconfiguredPolicy_allowsWithoutTouchingValkey() {
-    assertThat(adapter(() -> proxyManager).tryAcquire(RateLimitPolicy.TICKET, "7")).isEmpty();
-    verify(proxyManager, never()).getProxy(anyString(), any());
   }
 
   private static final class MutableClock extends Clock {

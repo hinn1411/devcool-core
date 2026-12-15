@@ -13,7 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketSession;
 
-/** {@code PING} → budget → {@code PONG} with the same reqId (P4-T03, P4-T13). */
+/** {@code PING} → budget → {@code PONG} with the same reqId. */
 @Component
 @RequiredArgsConstructor
 @SuppressFBWarnings(
@@ -38,11 +38,10 @@ public class PingHandler implements FrameHandler<EmptyPayload> {
   @Override
   public void handle(WebSocketSession session, ClientEnvelope frame, EmptyPayload payload)
       throws IOException {
-    Long userId = AuthHandshakeInterceptor.userIdOf(session);
-    // Over budget throws: the dispatcher NACKs RATE_LIMITED and nothing below runs.
-    ping.ping(userId, session.getId());
+    // Over budget throws: NACK RATE_LIMITED, no PONG, no heartbeat.
+    ping.ping(session.getId());
     writer.send(session, ServerEnvelope.pong(frame.reqId()));
     // After the PONG: liveness must not wait on Valkey (P4-T10).
-    presence.heartbeat(userId, session.getId());
+    presence.heartbeat(AuthHandshakeInterceptor.userIdOf(session), session.getId());
   }
 }

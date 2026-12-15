@@ -62,7 +62,6 @@ class ResumeServiceTest {
             rateLimitPort);
   }
 
-  /** P4-T13 #3: rapid resumes of one channel spend the (user, channel) budget first. */
   @Test
   void overTheChannelBudget_isRateLimited_withoutTouchingTheUserBudgetOrTheDb() {
     when(rateLimitPort.tryAcquire(RateLimitPolicy.RESUME_CHANNEL, "10:42"))
@@ -76,7 +75,6 @@ class ResumeServiceTest {
     verifyNoInteractions(channelPort, memberPort, messagePort);
   }
 
-  /** P4-T13 #3: resumes spread over many channels hit the per-user budget. */
   @Test
   void overTheUserBudget_isRateLimited_beforeTheMembershipCheck() {
     when(rateLimitPort.tryAcquire(RateLimitPolicy.RESUME_CHANNEL, "10:42"))
@@ -91,7 +89,6 @@ class ResumeServiceTest {
     verifyNoInteractions(channelPort, memberPort, messagePort);
   }
 
-  /** P4-T13 #2: both budgets are taken before membership (the cheap check first). */
   @Test
   void resume_takesBothBudgets_beforeTheMembershipCheck() {
     member();

@@ -8,7 +8,6 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** {@code PING}: one budget per connection before the PONG (P4-T13). */
 @Service
 @RequiredArgsConstructor
 @SuppressFBWarnings(
@@ -19,7 +18,7 @@ public class PingService implements PingUseCase {
   private final RateLimitPort rateLimitPort;
 
   @Override
-  public void ping(Long userId, String connectionId) {
+  public void ping(String connectionId) {
     RateLimits.acquire(rateLimitPort, RateLimitPolicy.PING, connectionId);
   }
 }

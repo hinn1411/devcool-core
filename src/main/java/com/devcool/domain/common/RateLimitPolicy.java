@@ -1,9 +1,6 @@
 package com.devcool.domain.common;
 
-/**
- * One token bucket per (policy, subject), shared by every task (P4-T13). Budgets are configured per
- * policy in the adapter; the scope says what the subject is.
- */
+/** One token bucket per (policy, subject); the scope says what the subject is. */
 public enum RateLimitPolicy {
   SEND(Scope.USER),
   EDIT(Scope.USER),
@@ -18,11 +15,9 @@ public enum RateLimitPolicy {
   DIRECT_CHAT(Scope.USER),
   TICKET(Scope.USER);
 
-  /** What the subject identifies. */
   public enum Scope {
-    /** {@code userId}. */
     USER,
-    /** {@code connectionId}: unique per node only, so the adapter qualifies it. */
+    /** Unique per node only; the adapter adds the node id. */
     CONNECTION,
     /** {@code userId:channelId}. */
     USER_CHANNEL

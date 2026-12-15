@@ -10,11 +10,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 
-/** The only RateLimitPort bean (P4-T13): Bucket4j on the app's own Lettuce client. */
+/** Bucket4j on the app's own Lettuce client. */
 @Configuration
 public class RateLimitConfig {
 
-  /** Standalone client: the Serverless endpoint routes for it (ADR-0006). Connected lazily. */
+  /** Standalone client: the Serverless endpoint routes for it (ADR-0006). */
   @Bean
   Bucket4jRateLimitAdapter rateLimitAdapter(
       LettuceConnectionFactory connectionFactory,
@@ -22,9 +22,13 @@ public class RateLimitConfig {
       @Qualifier("backplaneNodeId") String backplaneNodeId,
       Clock clock) {
     return new Bucket4jRateLimitAdapter(
-        () ->
-            Bucket4jProxyManagers.lettuce(
-                (RedisClient) connectionFactory.getNativeClient(), properties),
+        () -> {
+          // Null before the factory starts; a cluster client is a misconfiguration.
+          if (!(connectionFactory.getNativeClient() instanceof RedisClient client)) {
+            throw new IllegalStateException("Rate limiter needs a standalone RedisClient");
+          }
+          return Bucket4jProxyManagers.lettuce(client, properties);
+        },
         properties,
         backplaneNodeId,
         clock);

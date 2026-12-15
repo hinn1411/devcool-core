@@ -116,7 +116,6 @@ class DirectChatServiceTest {
     assertThat(result).isEqualTo(new DirectChat(CHANNEL, false));
   }
 
-  /** P4-T13 #6: reopening a DM you already have costs nothing. */
   @Test
   void existingDirectChat_doesNotSpendTheNewDmBudget() {
     when(directChatPort.findChannelId(PAIR)).thenReturn(Optional.of(CHANNEL));
@@ -126,7 +125,6 @@ class DirectChatServiceTest {
     verifyNoInteractions(rateLimitPort);
   }
 
-  /** P4-T13 #6: over 20 new DMs an hour → 429 before any user lookup or insert. */
   @Test
   void newDirectChatOverTheBudget_isRateLimited_beforeLookingUpTheTarget() {
     when(directChatPort.findChannelId(PAIR)).thenReturn(Optional.empty());
@@ -141,7 +139,7 @@ class DirectChatServiceTest {
     verify(directChatPort, never()).insert(any(), any());
   }
 
-  /** P4-T13 #6: probing unknown user ids spends the budget too (stops id enumeration). */
+  /** Probing unknown ids spends the budget too. */
   @Test
   void unknownTarget_spendsTheNewDmBudget() {
     when(directChatPort.findChannelId(PAIR)).thenReturn(Optional.empty());

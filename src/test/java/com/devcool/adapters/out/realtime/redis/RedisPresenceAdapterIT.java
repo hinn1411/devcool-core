@@ -56,7 +56,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     assertThat(redis.opsForZSet().zCard(conns)).isEqualTo(THREADS);
   }
 
-  /** P4-T13 #5: the connection cap counts live connections on every node, never expired ones. */
+  /** Counts live connections on every node, not expired ones. */
   @Test
   void countLive_countsLiveConnectionsOnly() {
     presence.touchConnection(userId, "a", TTL);

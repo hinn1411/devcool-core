@@ -11,7 +11,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** {@code TYPING}: connection + user budgets → membership → publish; never persisted (03 §8). */
+/** {@code TYPING}: budgets → membership → publish; never persisted. */
 @Service
 @RequiredArgsConstructor
 @SuppressFBWarnings(
@@ -25,7 +25,7 @@ public class TypingService implements TypingUseCase {
 
   @Override
   public void typing(TypingCommand command) {
-    // Connection first: a held key must not drain the user's budget or cost a DB query per frame.
+    // Connection first, so a held key doesn't drain the user budget.
     RateLimits.acquire(rateLimitPort, RateLimitPolicy.TYPING_CONNECTION, command.connectionId());
     RateLimits.acquire(rateLimitPort, RateLimitPolicy.TYPING_USER, command.userId());
     channelAuthorizer.requireMembership(command.channelId(), command.userId());

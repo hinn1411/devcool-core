@@ -41,18 +41,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/**
- * P4-T13 Done when #2: over its budget, each use case throws {@link RateLimitedException} with the
- * wait before any membership check, DB read or publish. Allowed calls are covered by each service's
- * own test (a mocked port allows by default).
- */
+/** Over budget, each use case throws before any membership check, DB read or publish. */
 class RateLimitedUseCasesTest {
 
   private static final long USER = 7L, CHANNEL = 42L, MESSAGE = 500L;
   private static final String CONNECTION = "conn-1";
   private static final Duration WAIT = Duration.ofMillis(1500);
 
-  /** The use case under test plus every collaborator it must leave untouched. */
   private record Fixture(Runnable call, Object... collaborators) {}
 
   static Stream<Arguments> limitedUseCases() {
@@ -130,7 +125,7 @@ class RateLimitedUseCasesTest {
             CONNECTION,
             port -> {
               PingService service = new PingService(port);
-              return new Fixture(() -> service.ping(USER, CONNECTION));
+              return new Fixture(() -> service.ping(CONNECTION));
             }));
   }
 
