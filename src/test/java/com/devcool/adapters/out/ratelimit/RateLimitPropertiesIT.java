@@ -20,12 +20,15 @@ class RateLimitPropertiesIT extends AbstractIntegrationTest {
 
   @Test
   void dashedKeysBindToTheirPolicy() {
-    assertThat(properties.limits().get(RateLimitPolicy.SEND))
-        .isEqualTo(new RateLimitProperties.Limit(20, 10, Duration.ofSeconds(1)));
-    assertThat(properties.limits().get(RateLimitPolicy.TYPING_CONNECTION))
-        .isEqualTo(new RateLimitProperties.Limit(1, 1, Duration.ofSeconds(2)));
-    assertThat(properties.limits().get(RateLimitPolicy.DIRECT_CHAT))
-        .isEqualTo(new RateLimitProperties.Limit(20, 20, Duration.ofHours(1)));
+    assertThat(properties.limits())
+        .containsEntry(
+            RateLimitPolicy.SEND, new RateLimitProperties.Limit(20, 10, Duration.ofSeconds(1)))
+        .containsEntry(
+            RateLimitPolicy.TYPING_CONNECTION,
+            new RateLimitProperties.Limit(1, 1, Duration.ofSeconds(2)))
+        .containsEntry(
+            RateLimitPolicy.DIRECT_CHAT,
+            new RateLimitProperties.Limit(20, 20, Duration.ofHours(1)));
   }
 
   @Test

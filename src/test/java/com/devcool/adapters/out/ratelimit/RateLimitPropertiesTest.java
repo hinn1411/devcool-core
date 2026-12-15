@@ -16,11 +16,10 @@ class RateLimitPropertiesTest {
     Map<RateLimitPolicy, RateLimitProperties.Limit> limits =
         new EnumMap<>(RateLimitPropertiesFixture.allPolicies(Map.of()));
     limits.remove(RateLimitPolicy.TICKET);
+    Duration timeout = Duration.ofMillis(200);
+    Duration backoff = Duration.ofSeconds(5);
 
-    assertThatThrownBy(
-            () ->
-                new RateLimitProperties(
-                    "rl:", Duration.ofMillis(200), Duration.ofSeconds(5), limits))
+    assertThatThrownBy(() -> new RateLimitProperties("rl:", timeout, backoff, limits))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("TICKET");
   }

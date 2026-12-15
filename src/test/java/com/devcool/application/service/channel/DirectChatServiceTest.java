@@ -144,8 +144,9 @@ class DirectChatServiceTest {
   void unknownTarget_spendsTheNewDmBudget() {
     when(directChatPort.findChannelId(PAIR)).thenReturn(Optional.empty());
     when(userPort.findById(TARGET)).thenReturn(Optional.empty());
+    OpenDirectChatCommand command = new OpenDirectChatCommand(CALLER, TARGET);
 
-    assertThatThrownBy(() -> service.openDirectChat(new OpenDirectChatCommand(CALLER, TARGET)))
+    assertThatThrownBy(() -> service.openDirectChat(command))
         .isInstanceOf(UserNotFoundException.class);
     verify(rateLimitPort).tryAcquire(RateLimitPolicy.DIRECT_CHAT, "1");
   }

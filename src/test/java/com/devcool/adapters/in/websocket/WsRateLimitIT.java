@@ -42,8 +42,9 @@ class WsRateLimitIT extends AbstractWsIT {
             .map(repliesByReqId::get)
             .filter(reply -> reply.path("type").asText().equals("NACK"))
             .toList();
-    assertThat(refused).as("no SEND was rate limited").isNotEmpty();
     assertThat(refused)
+        .as("no SEND was rate limited")
+        .isNotEmpty()
         .allSatisfy(
             nack -> {
               assertThat(nack.path("payload").path("code").asText()).isEqualTo("RATE_LIMITED");

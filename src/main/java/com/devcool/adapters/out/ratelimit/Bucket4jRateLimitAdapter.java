@@ -12,6 +12,7 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -39,7 +40,7 @@ public class Bucket4jRateLimitAdapter implements RateLimitPort {
   /** One thread connects; the others allow instead of waiting. */
   private final ReentrantLock connecting = new ReentrantLock();
 
-  private volatile ProxyManager<String> proxyManager;
+  private final AtomicReference<ProxyManager<String>> proxyManager = new AtomicReference<>();
   private volatile long nextConnectAtMs;
   private final AtomicLong lastWarnAtMs = new AtomicLong(Long.MIN_VALUE / 2);
 
@@ -73,7 +74,7 @@ public class Bucket4jRateLimitAdapter implements RateLimitPort {
       long waitMs = Math.ceilDiv(probe.getNanosToWaitForRefill(), NANOS_PER_MILLI);
       return Optional.of(Duration.ofMillis(waitMs));
     } catch (RuntimeException e) {
-      warnAtMostEvery10s("Rate limiter unavailable ({}): allowed", policy, e);
+      warnAtMostEvery10s(policy.name(), e);
       return Optional.empty();
     }
   }
@@ -86,18 +87,18 @@ public class Bucket4jRateLimitAdapter implements RateLimitPort {
 
   /** Lazy, so startup never needs Valkey; a failed connect waits out the backoff. */
   private ProxyManager<String> connectedOrNull() {
-    ProxyManager<String> current = proxyManager;
+    ProxyManager<String> current = proxyManager.get();
     if (current != null || clock.millis() < nextConnectAtMs || !connecting.tryLock()) {
       return current;
     }
     try {
-      if (proxyManager == null && clock.millis() >= nextConnectAtMs) {
-        proxyManager = proxyManagerFactory.get();
+      if (proxyManager.get() == null && clock.millis() >= nextConnectAtMs) {
+        proxyManager.set(proxyManagerFactory.get());
       }
-      return proxyManager;
+      return proxyManager.get();
     } catch (RuntimeException e) {
       nextConnectAtMs = clock.millis() + reconnectBackoff.toMillis();
-      warnAtMostEvery10s("Rate limiter can't reach Valkey ({}): allowed", "connect", e);
+      warnAtMostEvery10s("connect", e);
       return null;
     } finally {
       connecting.unlock();
@@ -105,11 +106,11 @@ public class Bucket4jRateLimitAdapter implements RateLimitPort {
   }
 
   /** An outage hits every frame: one line per 10 s. */
-  private void warnAtMostEvery10s(String message, Object arg, RuntimeException e) {
+  private void warnAtMostEvery10s(String step, RuntimeException e) {
     long now = clock.millis();
     long last = lastWarnAtMs.get();
     if (now - last >= WARN_EVERY_MS && lastWarnAtMs.compareAndSet(last, now)) {
-      log.warn(message + ": {}", arg, e.toString());
+      log.warn("Rate limiter can't reach Valkey ({}): allowed: {}", step, e.toString());
     }
   }
 
