@@ -1,5 +1,6 @@
 package com.devcool.application.service.chat;
 
+import com.devcool.application.service.RateLimits;
 import com.devcool.application.service.channel.ChannelAuthorizer;
 import com.devcool.domain.chat.port.in.ChannelSubscriptionUseCase;
 import com.devcool.domain.chat.port.in.ConnectionLifecycleUseCase;
@@ -8,6 +9,7 @@ import com.devcool.domain.chat.port.in.command.DisconnectCommand;
 import com.devcool.domain.chat.port.in.command.SubscribeCommand;
 import com.devcool.domain.chat.port.in.command.UnsubscribeCommand;
 import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
+import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.presence.port.in.PresenceUseCase;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -30,8 +32,10 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
 
   @Override
   public boolean connect(ConnectCommand command) {
+    if (!presence.connected(command.userId(), command.connectionId())) {
+      return false;
+    }
     connectionRegistryPort.registerConnection(command.connectionId(), command.userId());
-    presence.connected(command.userId(), command.connectionId());
     return true;
   }
 
@@ -48,6 +52,7 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
   @Override
   @Transactional
   public void subscribe(SubscribeCommand command) {
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.SUBSCRIBE, command.connectionId());
     // Validate channel status later
     channelAuthorizer.requireMember(command.channelId(), command.userId());
     localChannelSubscriptions.subscribe(command.connectionId(), command.channelId());

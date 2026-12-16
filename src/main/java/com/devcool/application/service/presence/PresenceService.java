@@ -2,9 +2,12 @@ package com.devcool.application.service.presence;
 
 import com.devcool.application.service.chat.ChannelEventPublisher;
 import com.devcool.domain.chat.model.PresenceEvent;
+import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.port.out.JobLockPort;
 import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.port.out.MemberPort;
+import com.devcool.domain.presence.model.ConnectOutcome;
+import com.devcool.domain.presence.model.ConnectionCap;
 import com.devcool.domain.presence.model.DueUser;
 import com.devcool.domain.presence.model.SweepResult;
 import com.devcool.domain.presence.port.in.PresenceSweepUseCase;
@@ -73,7 +76,21 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
 
   @Override
   public boolean connected(Long userId, String connectionId) {
-    touch(userId, connectionId);
+    ConnectOutcome outcome;
+    try {
+      outcome =
+          presencePort.addConnection(userId, connectionId, CONNECTION_TTL, ConnectionCap.MAX_LIVE);
+    } catch (RuntimeException ex) {
+      // Fail open: without the store no new ticket is redeemed anyway.
+      log.warn("Presence of user {} not updated for {}", userId, connectionId, ex);
+      return true;
+    }
+    if (outcome == ConnectOutcome.REFUSED) {
+      return false;
+    }
+    if (outcome == ConnectOutcome.ONLINE) {
+      announceOnline(userId, connectionId);
+    }
     return true;
   }
 
@@ -120,13 +137,30 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
 
   /** Never throws: an outage only makes presence stale (03 §11). */
   private void touch(Long userId, String connectionId) {
+    boolean becameOnline;
     try {
-      if (presencePort.touchConnection(userId, connectionId, CONNECTION_TTL)) {
-        pushToSmallChannels(
-            userId, channelId -> PresenceEvent.online(channelId, userId), connectionId);
-      }
+      becameOnline = presencePort.touchConnection(userId, connectionId, CONNECTION_TTL);
     } catch (RuntimeException ex) {
       log.warn("Presence of user {} not updated for {}", userId, connectionId, ex);
+      return;
+    }
+    if (becameOnline) {
+      announceOnline(userId, connectionId);
+    }
+  }
+
+  /** Budgeted per user, so a flapping link can't fan out; offline never is (stale = offline). */
+  private void announceOnline(Long userId, String connectionId) {
+    try {
+      if (rateLimitPort
+          .tryAcquire(RateLimitPolicy.PRESENCE_ONLINE, String.valueOf(userId))
+          .isPresent()) {
+        return;
+      }
+      pushToSmallChannels(
+          userId, channelId -> PresenceEvent.online(channelId, userId), connectionId);
+    } catch (RuntimeException ex) {
+      log.warn("Online of user {} not published", userId, ex);
     }
   }
 

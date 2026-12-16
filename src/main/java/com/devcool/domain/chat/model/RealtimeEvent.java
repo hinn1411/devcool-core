@@ -13,6 +13,11 @@ public sealed interface RealtimeEvent
 
   /** Lossy and cheap to lose: shed first when a delivery lane is busy. */
   default boolean ephemeral() {
-    return false;
+    return ephemeral(getClass());
+  }
+
+  /** TYPING and PRESENCE: the next one, or a pull, replaces a lost one. */
+  static boolean ephemeral(Class<?> type) {
+    return type == TypingEvent.class || type == PresenceEvent.class;
   }
 }

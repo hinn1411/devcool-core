@@ -92,7 +92,19 @@ public class RedisPresenceAdapter implements PresencePort {
 
   @Override
   public ConnectOutcome addConnection(Long userId, String connectionId, Duration ttl, int maxLive) {
-    throw new UnsupportedOperationException();
+    long status =
+        runStatus(
+            userId,
+            TOUCH,
+            member(connectionId),
+            millis(ttl),
+            millis(ttl.plus(RETENTION)),
+            String.valueOf(maxLive));
+    return switch ((int) status) {
+      case 1 -> ConnectOutcome.ONLINE;
+      case 2 -> ConnectOutcome.REFUSED;
+      default -> ConnectOutcome.LIVE;
+    };
   }
 
   @Override
@@ -203,6 +215,11 @@ public class RedisPresenceAdapter implements PresencePort {
   /** Runs a script returning {transition flag, earliest expiry or -1}; returns the flag. */
   @SuppressWarnings("rawtypes")
   private boolean run(Long userId, RedisScript<List> script, String... args) {
+    return runStatus(userId, script, args) == 1;
+  }
+
+  /** The script's status, after indexing its earliest expiry for the sweeper. */
+  private long runStatus(Long userId, RedisScript<List> script, String... args) {
     List<?> result;
     try {
       result = redis.execute(script, keys(userId), (Object[]) args);
@@ -216,7 +233,7 @@ public class RedisPresenceAdapter implements PresencePort {
     if (earliestExpiry >= 0) {
       indexDue(userId, earliestExpiry);
     }
-    return ((Number) result.get(0)).longValue() == 1;
+    return ((Number) result.get(0)).longValue();
   }
 
   /** Best effort: the transition is already applied; a miss only delays the sweep. */

@@ -5,6 +5,7 @@ import com.devcool.domain.channel.exception.ChannelNotFoundException;
 import com.devcool.domain.channel.port.in.MarkChannelReadUseCase;
 import com.devcool.domain.channel.port.in.command.MarkChannelReadCommand;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
+import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.model.ReadMarker;
 import com.devcool.domain.member.port.out.MemberPort;
@@ -22,6 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReadStateService implements MarkChannelReadUseCase {
 
   private static final Logger log = LoggerFactory.getLogger(ReadStateService.class);
+
+  /** Bigger channels show "seen by N" on demand. */
+  static final int RECEIPT_MAX_MEMBERS = 50;
 
   private final MemberPort memberPort;
   private final ChannelEventPublisher eventPublisher;
@@ -48,11 +52,19 @@ public class ReadStateService implements MarkChannelReadUseCase {
                       command.channelId());
                   return new ChannelNotFoundException(command.channelId());
                 });
-    if (marker.advanced()) {
+    if (marker.advanced() && receiptAllowed(command, marker)) {
       eventPublisher.publishAfterCommit(
           new ReadReceiptEvent(command.channelId(), command.userId(), marker.seq()),
           command.connectionId());
     }
     return marker.seq();
+  }
+
+  /** Big channels never get receipts (03 §9); a throttled one is dropped, the marker is saved. */
+  private boolean receiptAllowed(MarkChannelReadCommand command, ReadMarker marker) {
+    return marker.channelMembers() <= RECEIPT_MAX_MEMBERS
+        && rateLimitPort
+            .tryAcquire(RateLimitPolicy.READ_RECEIPT, command.userId() + ":" + command.channelId())
+            .isEmpty();
   }
 }

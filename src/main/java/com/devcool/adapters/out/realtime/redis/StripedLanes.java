@@ -11,7 +11,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * N single-thread lanes with bounded queues. One key → one lane, so a channel's tasks keep their
- * order. A full lane drops the task; it never blocks the caller (a Lettuce I/O thread).
+ * order. A full lane drops the task; past half full it also drops droppable ones (TYPING, PRESENCE)
+ * first. It never blocks the caller (a Lettuce I/O thread).
  */
 public class StripedLanes implements AutoCloseable {
 
@@ -23,7 +24,11 @@ public class StripedLanes implements AutoCloseable {
   private final AtomicLong[] dropped;
   private final AtomicLong[] lastWarnNanos;
 
+  /** Queued tasks past which droppable ones are refused: half the capacity. */
+  private final int shedAbove;
+
   public StripedLanes(int lanes, int capacity) {
+    this.shedAbove = capacity / 2;
     this.lanes = new ThreadPoolExecutor[lanes];
     this.dropped = new AtomicLong[lanes];
     this.lastWarnNanos = new AtomicLong[lanes];
@@ -48,12 +53,24 @@ public class StripedLanes implements AutoCloseable {
    * {@code droppable} says so. {@code droppable} is only evaluated past half full.
    */
   public boolean submit(long key, Runnable task, BooleanSupplier droppable) {
-    return submit(key, task);
+    int lane = laneOf(key);
+    if (lanes[lane].getQueue().size() > shedAbove && droppable.getAsBoolean()) {
+      warnAtMostEvery10s(lane);
+      return false;
+    }
+    return execute(lane, task);
   }
 
   /** False if the key's lane is full or closed; never blocks. */
   public boolean submit(long key, Runnable task) {
-    int lane = Math.floorMod(Long.hashCode(key), lanes.length);
+    return execute(laneOf(key), task);
+  }
+
+  private int laneOf(long key) {
+    return Math.floorMod(Long.hashCode(key), lanes.length);
+  }
+
+  private boolean execute(int lane, Runnable task) {
     try {
       lanes[lane].execute(task);
       return true;
@@ -69,7 +86,7 @@ public class StripedLanes implements AutoCloseable {
     long now = System.nanoTime();
     long last = lastWarnNanos[lane].get();
     if (now - last >= WARN_EVERY_NANOS && lastWarnNanos[lane].compareAndSet(last, now)) {
-      log.warn("Backplane lane {} full or closed: dropped {} task(s)", lane, count);
+      log.warn("Backplane lane {} busy, full or closed: dropped {} task(s)", lane, count);
       dropped[lane].addAndGet(-count);
     }
   }

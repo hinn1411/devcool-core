@@ -56,7 +56,9 @@ public class RedisBackplaneAdapter implements RealtimeBackplanePort, MessageList
   public void publish(RealtimeEvent event, String originConnectionId) {
     Long channelId = event.channelId();
     lanes.submit(
-        channelId, () -> deliverToLocalConnections.deliver(event, originConnectionId), () -> false);
+        channelId,
+        () -> deliverToLocalConnections.deliver(event, originConnectionId),
+        event::ephemeral);
     try {
       redis
           .convertAndSend(
@@ -106,7 +108,11 @@ public class RedisBackplaneAdapter implements RealtimeBackplanePort, MessageList
       return;
     }
     byte[] body = message.getBody();
-    lanes.submit(channelId, () -> deliverRemote(channelId, new String(body, UTF_8)), () -> false);
+    // The type is peeked only when the lane is busy: a calm lane parses nothing here.
+    lanes.submit(
+        channelId,
+        () -> deliverRemote(channelId, new String(body, UTF_8)),
+        () -> codec.isEphemeral(body));
   }
 
   /** Drops our own echo; remote connection ids mean nothing here, so none is skipped. */

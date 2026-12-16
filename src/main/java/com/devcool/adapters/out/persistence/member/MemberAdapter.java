@@ -93,7 +93,7 @@ public class MemberAdapter implements MemberPort {
   @Override
   public Optional<ReadMarker> advanceLastReadSeq(Long channelId, Long userId, long seq) {
     return repo.advanceLastReadSeq(channelId, userId, seq)
-        .map(row -> new ReadMarker(row.getPreviousSeq(), row.getSeq(), 0));
+        .map(row -> new ReadMarker(row.getPreviousSeq(), row.getSeq(), row.getChannelMembers()));
   }
 
   @Override

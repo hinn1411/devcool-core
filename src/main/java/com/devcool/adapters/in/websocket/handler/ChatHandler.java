@@ -44,6 +44,10 @@ public final class ChatHandler extends TextWebSocketHandler {
   static final CloseStatus PROTOCOL_MISMATCH =
       new CloseStatus(4400, "Unsupported protocol version");
 
+  /** ADR-0005 rule 2 (P4-T13b): the client asks to close a tab instead of reconnecting. */
+  static final CloseStatus TOO_MANY_CONNECTIONS =
+      CloseStatus.POLICY_VIOLATION.withReason("Too many connections");
+
   private final ObjectMapper objectMapper;
   private final SessionRegistry sessionRegistry;
   private final ConnectionLifecycleUseCase connections;
@@ -74,10 +78,15 @@ public final class ChatHandler extends TextWebSocketHandler {
   }
 
   @Override
-  public void afterConnectionEstablished(WebSocketSession session) {
+  public void afterConnectionEstablished(WebSocketSession session) throws IOException {
     sessionRegistry.register(session);
-    connections.connect(
-        new ConnectCommand(session.getId(), AuthHandshakeInterceptor.userIdOf(session)));
+    boolean accepted =
+        connections.connect(
+            new ConnectCommand(session.getId(), AuthHandshakeInterceptor.userIdOf(session)));
+    if (!accepted) {
+      // Nothing was tracked; the close's cleanup only drops the registry entry.
+      session.close(TOO_MANY_CONNECTIONS);
+    }
   }
 
   @Override

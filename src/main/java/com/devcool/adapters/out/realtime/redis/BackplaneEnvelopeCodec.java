@@ -1,11 +1,14 @@
 package com.devcool.adapters.out.realtime.redis;
 
 import com.devcool.domain.chat.model.RealtimeEvent;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
@@ -50,7 +53,23 @@ public class BackplaneEnvelopeCodec {
 
   /** Reads only the {@code type}; false for anything unreadable, so it is never shed by mistake. */
   public boolean isEphemeral(byte[] json) {
-    throw new UnsupportedOperationException();
+    try (JsonParser parser = objectMapper.createParser(json)) {
+      if (parser.nextToken() != JsonToken.START_OBJECT) {
+        return false;
+      }
+      while (parser.nextToken() == JsonToken.FIELD_NAME) {
+        String field = parser.currentName();
+        JsonToken value = parser.nextToken();
+        if ("type".equals(field)) {
+          return value == JsonToken.VALUE_STRING
+              && RealtimeEvent.ephemeral(TYPES.get(parser.getText()));
+        }
+        parser.skipChildren(); // type precedes event, so the event body is never read
+      }
+      return false;
+    } catch (IOException e) {
+      return false;
+    }
   }
 
   /** Empty (and logged) for anything this node can't deliver safely. */

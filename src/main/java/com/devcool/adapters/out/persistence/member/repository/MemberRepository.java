@@ -90,7 +90,8 @@ public interface MemberRepository extends JpaRepository<MemberEntity, Long> {
           SET last_read_seq = GREATEST(member.last_read_seq, LEAST(:seq, channel.last_seq))
           FROM channel, old
           WHERE member.user_id = :userId and member.channel_id = :channelId and member.channel_id = channel.id
-          RETURNING old.last_read_seq AS previousSeq, member.last_read_seq AS seq
+          RETURNING old.last_read_seq AS previousSeq, member.last_read_seq AS seq,
+            channel.total_of_members AS channelMembers
           """,
       nativeQuery = true)
   Optional<ReadMarkerRow> advanceLastReadSeq(
