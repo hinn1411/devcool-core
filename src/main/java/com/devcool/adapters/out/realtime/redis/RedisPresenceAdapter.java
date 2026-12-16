@@ -1,6 +1,7 @@
 package com.devcool.adapters.out.realtime.redis;
 
 import com.devcool.domain.common.ServiceUnavailableException;
+import com.devcool.domain.presence.model.ConnectOutcome;
 import com.devcool.domain.presence.model.DueUser;
 import com.devcool.domain.presence.model.SweepResult;
 import com.devcool.domain.presence.port.out.PresencePort;
@@ -87,6 +88,11 @@ public class RedisPresenceAdapter implements PresencePort {
   @Override
   public boolean touchConnection(Long userId, String connectionId, Duration ttl) {
     return run(userId, TOUCH, member(connectionId), millis(ttl), millis(ttl.plus(RETENTION)));
+  }
+
+  @Override
+  public ConnectOutcome addConnection(Long userId, String connectionId, Duration ttl, int maxLive) {
+    throw new UnsupportedOperationException();
   }
 
   @Override

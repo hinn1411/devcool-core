@@ -8,6 +8,7 @@ import com.devcool.domain.chat.port.in.command.DisconnectCommand;
 import com.devcool.domain.chat.port.in.command.SubscribeCommand;
 import com.devcool.domain.chat.port.in.command.UnsubscribeCommand;
 import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.presence.port.in.PresenceUseCase;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.RequiredArgsConstructor;
@@ -25,11 +26,13 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
   private final ConnectionRegistryPort connectionRegistryPort;
   private final LocalChannelSubscriptions localChannelSubscriptions;
   private final PresenceUseCase presence;
+  private final RateLimitPort rateLimitPort;
 
   @Override
-  public void connect(ConnectCommand command) {
+  public boolean connect(ConnectCommand command) {
     connectionRegistryPort.registerConnection(command.connectionId(), command.userId());
     presence.connected(command.userId(), command.connectionId());
+    return true;
   }
 
   @Override

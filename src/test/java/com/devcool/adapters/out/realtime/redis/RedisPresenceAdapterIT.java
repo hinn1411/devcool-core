@@ -3,6 +3,7 @@ package com.devcool.adapters.out.realtime.redis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import com.devcool.domain.presence.model.ConnectOutcome;
 import com.devcool.domain.presence.model.DueUser;
 import com.devcool.domain.presence.model.SweepResult;
 import com.devcool.domain.presence.model.SweepResult.Outcome;
@@ -34,6 +35,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   private static final Duration TTL = Duration.ofSeconds(60);
   private static final int THREADS = 20;
   private static final Duration STALE_AFTER = Duration.ofSeconds(30);
+  private static final int CAP = 10;
 
   @Autowired PresencePort presence;
   @Autowired StringRedisTemplate redis;
@@ -54,6 +56,45 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
     assertThat(results).filteredOn(Boolean::booleanValue).hasSize(1);
     assertThat(redis.opsForZSet().zCard(conns)).isEqualTo(THREADS);
+  }
+
+  // ---- P4-T13b #4: the per-user cap is one atomic step ----
+
+  @Test
+  void addConnection_concurrentNewConnections_neverExceedTheCap() throws Exception {
+    List<ConnectOutcome> outcomes = new ArrayList<>();
+    List<Boolean> accepted =
+        concurrently(
+            i -> {
+              ConnectOutcome outcome = presence.addConnection(userId, "c" + i, TTL, CAP);
+              synchronized (outcomes) {
+                outcomes.add(outcome);
+              }
+              return outcome != ConnectOutcome.REFUSED;
+            });
+
+    assertThat(accepted).filteredOn(Boolean::booleanValue).hasSize(CAP);
+    assertThat(outcomes).filteredOn(ConnectOutcome.ONLINE::equals).hasSize(1);
+    assertThat(redis.opsForZSet().zCard(conns)).isEqualTo(CAP);
+  }
+
+  @Test
+  void addConnection_knownConnectionAtTheCap_isRefreshedNotRefused() {
+    for (int i = 0; i < CAP; i++) {
+      presence.addConnection(userId, "c" + i, TTL, CAP);
+    }
+
+    assertThat(presence.addConnection(userId, "c0", TTL, CAP)).isEqualTo(ConnectOutcome.LIVE);
+    assertThat(presence.addConnection(userId, "c-new", TTL, CAP)).isEqualTo(ConnectOutcome.REFUSED);
+  }
+
+  @Test
+  void addConnection_expiredConnections_doNotCount() {
+    for (int i = 0; i < CAP; i++) {
+      redis.opsForZSet().add(conns, member("dead" + i), valkeyNowMillis() - 1_000);
+    }
+
+    assertThat(presence.addConnection(userId, "c-new", TTL, CAP)).isEqualTo(ConnectOutcome.ONLINE);
   }
 
   /** Counts live connections on every node, not expired ones. */

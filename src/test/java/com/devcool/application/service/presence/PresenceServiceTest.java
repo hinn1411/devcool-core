@@ -15,9 +15,12 @@ import static org.mockito.Mockito.when;
 
 import com.devcool.application.service.chat.ChannelEventPublisher;
 import com.devcool.domain.chat.model.PresenceEvent;
+import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.ServiceUnavailableException;
 import com.devcool.domain.common.port.out.JobLockPort;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.port.out.MemberPort;
+import com.devcool.domain.presence.model.ConnectOutcome;
 import com.devcool.domain.presence.port.out.DelayedTaskPort;
 import com.devcool.domain.presence.port.out.PresencePort;
 import com.devcool.domain.user.port.out.UserPort;
@@ -28,6 +31,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,7 +44,10 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
 
-/** P4-T10 slices B and C: Done when #1, #2, #3, #4 and #5 (service half), #7. */
+/**
+ * P4-T10 slices B and C: Done when #1, #2, #3, #4 and #5 (service half), #7. P4-T13b: #2 (online
+ * budget), #4 (cap at connect), #6 (fail open).
+ */
 @ExtendWith(MockitoExtension.class)
 class PresenceServiceTest {
 
@@ -48,6 +55,7 @@ class PresenceServiceTest {
   private static final String CONN = "conn-1";
   private static final Duration TTL = Duration.ofSeconds(60);
   private static final Duration GRACE = Duration.ofSeconds(10);
+  private static final int CAP = 10;
   private static final Instant CLOSED_AT = Instant.parse("2026-12-04T10:00:00Z");
 
   @Mock private PresencePort presencePort;
@@ -55,6 +63,7 @@ class PresenceServiceTest {
   @Mock private ChannelEventPublisher eventPublisher;
   @Mock private UserPort userPort;
   @Mock private JobLockPort jobLock;
+  @Mock private RateLimitPort rateLimitPort;
 
   private final ManualTimers timers = new ManualTimers();
   private final TrackingTransactions transactions = new TrackingTransactions();
@@ -72,14 +81,15 @@ class PresenceServiceTest {
             timers,
             transactions,
             clock,
-            jobLock);
+            jobLock,
+            rateLimitPort);
   }
 
   // ---- #1 online push to small channels ----
 
   @Test
   void connected_firstConnection_publishesOnlineToEachSmallChannel() {
-    when(presencePort.touchConnection(USER, CONN, TTL)).thenReturn(true);
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.ONLINE);
     when(memberPort.findSmallChannelIdsOfUser(USER, 50)).thenReturn(List.of(42L, 43L));
 
     service.connected(USER, CONN);
@@ -92,7 +102,7 @@ class PresenceServiceTest {
 
   @Test
   void connected_notFirst_publishesNothing() {
-    when(presencePort.touchConnection(USER, CONN, TTL)).thenReturn(false);
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.LIVE);
 
     service.connected(USER, CONN);
 
@@ -148,7 +158,8 @@ class PresenceServiceTest {
   @Test
   void reconnectWithinGrace_publishesNothing() {
     String token = closeLastConnection();
-    when(presencePort.touchConnection(USER, "conn-2", TTL)).thenReturn(false); // cancels pending
+    when(presencePort.addConnection(USER, "conn-2", TTL, CAP))
+        .thenReturn(ConnectOutcome.LIVE); // cancels pending
     when(presencePort.confirmOffline(USER, token)).thenReturn(false);
 
     service.connected(USER, "conn-2");
@@ -210,7 +221,7 @@ class PresenceServiceTest {
 
   @Test
   void connected_valkeyDown_doesNotThrow() {
-    when(presencePort.touchConnection(anyLong(), anyString(), any()))
+    when(presencePort.addConnection(anyLong(), anyString(), any(), anyInt()))
         .thenThrow(new ServiceUnavailableException("down", null));
 
     assertThatCode(() -> service.connected(USER, CONN)).doesNotThrowAnyException();
@@ -257,12 +268,86 @@ class PresenceServiceTest {
 
   @Test
   void connected_memberLookupFails_doesNotThrow() {
-    when(presencePort.touchConnection(USER, CONN, TTL)).thenReturn(true);
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.ONLINE);
     when(memberPort.findSmallChannelIdsOfUser(anyLong(), anyInt()))
         .thenThrow(new IllegalStateException("db down"));
 
     assertThatCode(() -> service.connected(USER, CONN)).doesNotThrowAnyException();
     verifyNoInteractions(eventPublisher);
+  }
+
+  // ---- P4-T13b #4 connection cap, atomic in the store ----
+
+  @Test
+  void connected_atTheCap_isRefused_andPublishesNothing() {
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.REFUSED);
+
+    assertThat(service.connected(USER, CONN)).isFalse();
+    verifyNoInteractions(memberPort, eventPublisher, rateLimitPort);
+  }
+
+  @Test
+  void connected_underTheCap_isAccepted() {
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.LIVE);
+
+    assertThat(service.connected(USER, CONN)).isTrue();
+  }
+
+  /** P4-T13b #6: fail open; the store being down already blocks new tickets anyway. */
+  @Test
+  void connected_storeDown_isAccepted() {
+    when(presencePort.addConnection(anyLong(), anyString(), any(), anyInt()))
+        .thenThrow(new ServiceUnavailableException("down", null));
+
+    assertThat(service.connected(USER, CONN)).isTrue();
+  }
+
+  // ---- P4-T13b #2 online push budget per user ----
+
+  @Test
+  void onlinePush_takesThePresenceBudgetOfTheUser() {
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.ONLINE);
+    when(memberPort.findSmallChannelIdsOfUser(USER, 50)).thenReturn(List.of(42L));
+
+    service.connected(USER, CONN);
+
+    verify(rateLimitPort).tryAcquire(RateLimitPolicy.PRESENCE_ONLINE, "7");
+    verify(eventPublisher).publishAfterCommit(PresenceEvent.online(42L, USER), CONN);
+  }
+
+  @Test
+  void onlinePush_overBudget_isSkipped_butTheConnectionIsTracked() {
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.ONLINE);
+    when(rateLimitPort.tryAcquire(RateLimitPolicy.PRESENCE_ONLINE, "7"))
+        .thenReturn(Optional.of(Duration.ofSeconds(30)));
+
+    assertThat(service.connected(USER, CONN)).isTrue();
+    verify(presencePort).addConnection(USER, CONN, TTL, CAP);
+    verifyNoInteractions(memberPort, eventPublisher);
+  }
+
+  @Test
+  void heartbeatBackOnline_overBudget_publishesNothing() {
+    when(presencePort.touchConnection(USER, CONN, TTL)).thenReturn(true);
+    when(rateLimitPort.tryAcquire(RateLimitPolicy.PRESENCE_ONLINE, "7"))
+        .thenReturn(Optional.of(Duration.ofSeconds(30)));
+
+    service.heartbeat(USER, CONN);
+
+    verifyNoInteractions(memberPort, eventPublisher);
+  }
+
+  /** Regression pin (passes before Green too): stale state must err toward offline. */
+  @Test
+  void offlinePush_isNeverBudgeted() {
+    String token = closeLastConnection();
+    when(presencePort.confirmOffline(USER, token)).thenReturn(true);
+    when(memberPort.findSmallChannelIdsOfUser(USER, 50)).thenReturn(List.of(42L));
+
+    timers.fireAll();
+
+    verify(eventPublisher).publishAfterCommit(PresenceEvent.offline(42L, USER, CLOSED_AT), null);
+    verifyNoInteractions(rateLimitPort);
   }
 
   /** Closes the user's last connection and returns the offline token the service chose. */

@@ -54,7 +54,7 @@ Legacy v1 (no `v`, or `v: 1`) is accepted while `devcool.ws.protocol.legacy-v1-e
 | `PONG` | — |
 
 ## Close codes
-`1001` idle: no client frame for 90 s (the client sends `PING` every 25 s) · `1012` restart (after `RECONNECT`) · `1013` overloaded · `4500` slow consumer (send limit tripped; a stuck write ends as 1001/1006) · `4400` protocol version not supported · `4401` unauthenticated.
+`1001` idle: no client frame for 90 s (the client sends `PING` every 25 s) · `1012` restart (after `RECONNECT`) · `1013` overloaded · `4500` slow consumer (send limit tripped; a stuck write ends as 1001/1006) · `4400` protocol version not supported · `4401` unauthenticated · `1008` too many connections (11th live socket of a user; don't auto-reconnect).
 
 ## Invariants
 - Never publish before commit. `SEND`: commit → ACK → publish. `EDIT`/`DELETE`/`REACT`/`READ`: commit → publish → ACK.

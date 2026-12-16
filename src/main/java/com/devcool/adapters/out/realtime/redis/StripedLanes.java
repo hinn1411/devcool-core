@@ -5,6 +5,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,6 +41,14 @@ public class StripedLanes implements AutoCloseable {
               Thread.ofVirtual().name("backplane-lane-" + i).factory(),
               new ThreadPoolExecutor.AbortPolicy());
     }
+  }
+
+  /**
+   * As {@link #submit(long, Runnable)}, but past half full the lane also refuses the task when
+   * {@code droppable} says so. {@code droppable} is only evaluated past half full.
+   */
+  public boolean submit(long key, Runnable task, BooleanSupplier droppable) {
+    return submit(key, task);
   }
 
   /** False if the key's lane is full or closed; never blocks. */

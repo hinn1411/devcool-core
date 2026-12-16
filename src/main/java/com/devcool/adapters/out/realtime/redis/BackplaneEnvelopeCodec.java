@@ -48,6 +48,11 @@ public class BackplaneEnvelopeCodec {
     }
   }
 
+  /** Reads only the {@code type}; false for anything unreadable, so it is never shed by mistake. */
+  public boolean isEphemeral(byte[] json) {
+    throw new UnsupportedOperationException();
+  }
+
   /** Empty (and logged) for anything this node can't deliver safely. */
   public Optional<BackplaneEnvelope> decode(String json) {
     try {

@@ -5,6 +5,7 @@ import com.devcool.domain.channel.exception.ChannelNotFoundException;
 import com.devcool.domain.channel.port.in.MarkChannelReadUseCase;
 import com.devcool.domain.channel.port.in.command.MarkChannelReadCommand;
 import com.devcool.domain.chat.model.ReadReceiptEvent;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.model.ReadMarker;
 import com.devcool.domain.member.port.out.MemberPort;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -24,10 +25,13 @@ public class ReadStateService implements MarkChannelReadUseCase {
 
   private final MemberPort memberPort;
   private final ChannelEventPublisher eventPublisher;
+  private final RateLimitPort rateLimitPort;
 
-  public ReadStateService(MemberPort memberPort, ChannelEventPublisher eventPublisher) {
+  public ReadStateService(
+      MemberPort memberPort, ChannelEventPublisher eventPublisher, RateLimitPort rateLimitPort) {
     this.memberPort = memberPort;
     this.eventPublisher = eventPublisher;
+    this.rateLimitPort = rateLimitPort;
   }
 
   @Override

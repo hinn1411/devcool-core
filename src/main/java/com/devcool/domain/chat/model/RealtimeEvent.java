@@ -10,4 +10,9 @@ public sealed interface RealtimeEvent
         PresenceEvent,
         TypingEvent {
   Long channelId();
+
+  /** Lossy and cheap to lose: shed first when a delivery lane is busy. */
+  default boolean ephemeral() {
+    return false;
+  }
 }
