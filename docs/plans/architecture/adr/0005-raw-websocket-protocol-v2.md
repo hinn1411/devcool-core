@@ -50,7 +50,7 @@
 
 The full type list is in [03 §5](../03-chat-system-design.md#5-the-websocket-protocol). Rules:
 1. Each client frame with a `reqId` gets exactly one `ACK` or `NACK` with that `reqId`.
-2. A frame error never closes the socket. Close codes are reserved for auth failure (4401), protocol version mismatch (4400), overload (1013), restart (1012) and slow consumer (4500, P4-T01: a send limit tripped; a write stuck past Tomcat's timeout ends as 1001/1006 instead) and too many connections (1008, P4-T13b: the user's 11th live socket; the client does not auto-reconnect and asks to close a tab). Clients reconnect and resume on the others.
+2. A frame error never closes the socket. Close codes are reserved for auth failure (4401), protocol version mismatch (4400), overload (1013), restart (1012), slow consumer (4500, P4-T01: a send limit tripped; a write stuck past Tomcat's timeout ends as 1001/1006 instead) and too many connections (1008, P4-T13b: an 11th live socket). Clients reconnect and resume, except after 1008.
 3. Every message event carries `messageId`, `seq` and `createdTime`.
 4. Unknown `type` → `NACK{code: UNSUPPORTED}`. Unknown fields are ignored, so it's forward compatible.
 5. Missing `v` or `v: 1` → the server accepts the legacy frames during P4 only, then removes them.

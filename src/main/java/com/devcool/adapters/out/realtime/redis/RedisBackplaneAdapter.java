@@ -108,7 +108,7 @@ public class RedisBackplaneAdapter implements RealtimeBackplanePort, MessageList
       return;
     }
     byte[] body = message.getBody();
-    // The type is peeked only when the lane is busy: a calm lane parses nothing here.
+    // Parsed only when the lane is busy.
     lanes.submit(
         channelId,
         () -> deliverRemote(channelId, new String(body, UTF_8)),

@@ -86,11 +86,6 @@ public class RedisPresenceAdapter implements PresencePort {
   }
 
   @Override
-  public boolean touchConnection(Long userId, String connectionId, Duration ttl) {
-    return run(userId, TOUCH, member(connectionId), millis(ttl), millis(ttl.plus(RETENTION)));
-  }
-
-  @Override
   public ConnectOutcome addConnection(Long userId, String connectionId, Duration ttl, int maxLive) {
     long status =
         runStatus(

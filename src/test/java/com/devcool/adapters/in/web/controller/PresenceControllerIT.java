@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.devcool.domain.auth.port.out.TokenIssuerPort;
 import com.devcool.domain.common.ErrorCode;
+import com.devcool.domain.presence.model.ConnectOutcome;
 import com.devcool.domain.presence.port.out.PresencePort;
 import com.devcool.domain.user.port.out.UserPort;
 import com.devcool.support.AbstractIntegrationTest;
@@ -53,8 +54,8 @@ class PresenceControllerIT extends AbstractIntegrationTest {
     carol = user();
     channel(alice, bob, dave);
     channel(carol);
-    presence.touchConnection(bob, "conn-bob", Duration.ofSeconds(60));
-    presence.touchConnection(carol, "conn-carol", Duration.ofSeconds(60));
+    touch(presence, bob, "conn-bob", Duration.ofSeconds(60));
+    touch(presence, carol, "conn-carol", Duration.ofSeconds(60));
     jdbc.update("update app_user set last_seen_at = ? where id = ?", Timestamp.from(SEEN), dave);
   }
 
@@ -169,5 +170,10 @@ class PresenceControllerIT extends AbstractIntegrationTest {
           user,
           id);
     }
+  }
+
+  /** Uncapped add; true if the user became online. */
+  private static boolean touch(PresencePort port, Long userId, String connId, Duration ttl) {
+    return port.addConnection(userId, connId, ttl, Integer.MAX_VALUE) == ConnectOutcome.ONLINE;
   }
 }

@@ -10,9 +10,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
+import com.devcool.adapters.in.websocket.session.Heartbeats;
 import com.devcool.domain.chat.port.in.PingUseCase;
 import com.devcool.domain.common.RateLimitedException;
-import com.devcool.domain.presence.port.in.PresenceUseCase;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -36,7 +36,7 @@ class PingHandlerTest {
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Mock private WebSocketSession session;
-  @Mock private PresenceUseCase presence;
+  @Mock private Heartbeats heartbeats;
   @Mock private PingUseCase ping;
 
   private FrameDispatcher dispatcher;
@@ -45,7 +45,8 @@ class PingHandlerTest {
   void setUp() {
     FrameWriter writer = new FrameWriter(objectMapper);
     dispatcher =
-        new FrameDispatcher(objectMapper, writer, List.of(new PingHandler(writer, ping, presence)));
+        new FrameDispatcher(
+            objectMapper, writer, List.of(new PingHandler(writer, ping, heartbeats)));
     lenient().when(session.getId()).thenReturn("conn-1");
     Map<String, Object> attributes = new HashMap<>();
     attributes.put(AuthHandshakeInterceptor.ATTR_USER_ID, 7L);
@@ -57,7 +58,7 @@ class PingHandlerTest {
   void ping_refreshesPresenceOfThisConnection() throws Exception {
     dispatch("{\"v\":2,\"type\":\"PING\",\"reqId\":\"p-1\"}");
 
-    verify(presence).heartbeat(7L, "conn-1");
+    verify(heartbeats).beat(session);
   }
 
   @Test
@@ -83,7 +84,7 @@ class PingHandlerTest {
     assertThat(reply.path("reqId").asText()).isEqualTo("p-1");
     assertThat(reply.path("payload").path("code").asText()).isEqualTo("RATE_LIMITED");
     assertThat(reply.path("payload").path("retryAfterMs").asLong()).isEqualTo(4200L);
-    verifyNoInteractions(presence);
+    verifyNoInteractions(heartbeats);
   }
 
   @Test

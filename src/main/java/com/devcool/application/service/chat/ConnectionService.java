@@ -15,7 +15,6 @@ import com.devcool.domain.presence.port.in.PresenceUseCase;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -49,10 +48,11 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
     }
   }
 
+  /** No transaction: a slow Valkey must not hold a DB connection. */
   @Override
-  @Transactional
   public void subscribe(SubscribeCommand command) {
-    RateLimits.acquire(rateLimitPort, RateLimitPolicy.SUBSCRIBE, command.connectionId());
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.SUBSCRIBE_CONNECTION, command.connectionId());
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.SUBSCRIBE_USER, command.userId());
     // Validate channel status later
     channelAuthorizer.requireMember(command.channelId(), command.userId());
     localChannelSubscriptions.subscribe(command.connectionId(), command.channelId());

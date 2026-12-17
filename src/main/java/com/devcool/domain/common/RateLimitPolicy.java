@@ -16,7 +16,8 @@ public enum RateLimitPolicy {
   TICKET(Scope.USER),
   READ_RECEIPT(Scope.USER_CHANNEL),
   PRESENCE_ONLINE(Scope.USER),
-  SUBSCRIBE(Scope.CONNECTION);
+  SUBSCRIBE_CONNECTION(Scope.CONNECTION),
+  SUBSCRIBE_USER(Scope.USER);
 
   public enum Scope {
     USER,

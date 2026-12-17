@@ -52,7 +52,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void firstTouchReportsOnlineOnlyOnce() throws Exception {
-    List<Boolean> results = concurrently(i -> presence.touchConnection(userId, "c" + i, TTL));
+    List<Boolean> results = concurrently(i -> touch(presence, userId, "c" + i, TTL));
 
     assertThat(results).filteredOn(Boolean::booleanValue).hasSize(1);
     assertThat(redis.opsForZSet().zCard(conns)).isEqualTo(THREADS);
@@ -100,8 +100,8 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   /** Counts live connections on every node, not expired ones. */
   @Test
   void countLive_countsLiveConnectionsOnly() {
-    presence.touchConnection(userId, "a", TTL);
-    presence.touchConnection(userId, "b", TTL);
+    touch(presence, userId, "a", TTL);
+    touch(presence, userId, "b", TTL);
     redis.opsForZSet().add(conns, "dead", valkeyNowMillis() - 1_000);
 
     assertThat(presence.countLive(userId)).isEqualTo(2L);
@@ -110,15 +110,15 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void secondTouchOfLiveConnectionIsNotOnline() {
-    assertThat(presence.touchConnection(userId, "a", TTL)).isTrue();
+    assertThat(touch(presence, userId, "a", TTL)).isTrue();
 
-    assertThat(presence.touchConnection(userId, "a", TTL)).isFalse();
+    assertThat(touch(presence, userId, "a", TTL)).isFalse();
   }
 
   @Test
   void removingOneOfTwoKeepsUserOnline() {
-    presence.touchConnection(userId, "a", TTL);
-    presence.touchConnection(userId, "b", TTL);
+    touch(presence, userId, "a", TTL);
+    touch(presence, userId, "b", TTL);
 
     assertThat(presence.removeConnection(userId, "a", "t")).isFalse();
     assertThat(presence.removeConnection(userId, "b", "t")).isTrue();
@@ -132,7 +132,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   @Test
   void concurrentRemovesReportEmptyExactlyOnce() throws Exception {
     for (int i = 0; i < THREADS; i++) {
-      presence.touchConnection(userId, "c" + i, TTL);
+      touch(presence, userId, "c" + i, TTL);
     }
 
     List<Boolean> results = concurrently(i -> presence.removeConnection(userId, "c" + i, "t" + i));
@@ -143,10 +143,10 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void touchResetsScoreToNowPlusTtl() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     redis.opsForZSet().add(conns, member("a"), valkeyNowMillis() + 5_000);
 
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
 
     assertThat(redis.opsForZSet().score(conns, member("a")))
         .isCloseTo(valkeyNowMillis() + TTL.toMillis(), within(2_000.0));
@@ -157,7 +157,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   void expiredConnectionsDoNotCountAndArePruned() {
     redis.opsForZSet().add(conns, "dead", valkeyNowMillis() - 1_000);
 
-    assertThat(presence.touchConnection(userId, "a", TTL)).as("dead conn is not live").isTrue();
+    assertThat(touch(presence, userId, "a", TTL)).as("dead conn is not live").isTrue();
     assertThat(redis.opsForZSet().score(conns, "dead")).isNull();
 
     redis.opsForZSet().add(conns, "dead", valkeyNowMillis() - 1_000);
@@ -167,9 +167,9 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void updatesDueIndexWithEarliestExpiry() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     redis.opsForZSet().add(conns, member("a"), valkeyNowMillis() + 30_000);
-    presence.touchConnection(userId, "b", TTL);
+    touch(presence, userId, "b", TTL);
 
     assertThat(due()).isEqualTo(redis.opsForZSet().score(conns, member("a")));
 
@@ -184,7 +184,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void lastCloseLeavesAPendingOfflineThatConfirmsOnce() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     assertThat(presence.removeConnection(userId, "a", "t1")).isTrue();
 
     assertThat(presence.confirmOffline(userId, "t1")).isTrue();
@@ -193,20 +193,18 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void reconnectWithinGraceIsNotOnlineAndCancelsThePendingOffline() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     presence.removeConnection(userId, "a", "t1");
 
-    assertThat(presence.touchConnection(userId, "b", TTL))
-        .as("resume is not a new online")
-        .isFalse();
+    assertThat(touch(presence, userId, "b", TTL)).as("resume is not a new online").isFalse();
     assertThat(presence.confirmOffline(userId, "t1")).isFalse();
   }
 
   @Test
   void staleTokenIsFencedAfterReconnectAndCloseOnAnotherNode() {
-    presence.touchConnection(userId, "n1", TTL);
+    touch(presence, userId, "n1", TTL);
     assertThat(presence.removeConnection(userId, "n1", "t1")).isTrue();
-    assertThat(presence.touchConnection(userId, "n2", TTL)).isFalse();
+    assertThat(touch(presence, userId, "n2", TTL)).isFalse();
     assertThat(presence.removeConnection(userId, "n2", "t2")).isTrue();
 
     assertThat(presence.confirmOffline(userId, "t1")).as("n1's timer is stale").isFalse();
@@ -215,17 +213,17 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void touchAfterConfirmedOfflineIsOnlineAgain() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     presence.removeConnection(userId, "a", "t1");
     presence.confirmOffline(userId, "t1");
 
-    assertThat(presence.touchConnection(userId, "b", TTL)).isTrue();
+    assertThat(touch(presence, userId, "b", TTL)).isTrue();
   }
 
   @Test
   void closingOneOfTwoLeavesNoPendingOffline() {
-    presence.touchConnection(userId, "a", TTL);
-    presence.touchConnection(userId, "b", TTL);
+    touch(presence, userId, "a", TTL);
+    touch(presence, userId, "b", TTL);
     presence.removeConnection(userId, "a", "t1");
 
     assertThat(presence.confirmOffline(userId, "t1")).isFalse();
@@ -233,7 +231,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void pendingOfflineHasASafetyExpiry() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     presence.removeConnection(userId, "a", "t1");
 
     assertThat(redis.getExpire("presence:{" + userId + "}:pending")).isPositive();
@@ -245,18 +243,18 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   void sameConnectionIdOnTwoNodesCountsAsTwoConnections() {
     PresencePort otherNode = new RedisPresenceAdapter(redis, reactiveRedis, "other-node");
 
-    assertThat(presence.touchConnection(userId, "1", TTL)).isTrue();
-    assertThat(otherNode.touchConnection(userId, "1", TTL)).isFalse();
+    assertThat(touch(presence, userId, "1", TTL)).isTrue();
+    assertThat(touch(otherNode, userId, "1", TTL)).isFalse();
 
     assertThat(presence.removeConnection(userId, "1", "t")).as("other node still live").isFalse();
   }
 
   @Test
   void lateTouchAfterCloseDoesNotReviveTheConnection() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     presence.removeConnection(userId, "a", "t1");
 
-    assertThat(presence.touchConnection(userId, "a", TTL)).isFalse();
+    assertThat(touch(presence, userId, "a", TTL)).isFalse();
     assertThat(redis.opsForZSet().zCard(conns)).isZero();
     assertThat(presence.confirmOffline(userId, "t1")).as("offline still confirms").isTrue();
   }
@@ -267,7 +265,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   void findOnlineKeepsOnlyUsersWithALiveConnection() {
     long expired = userId + 1;
     long never = userId + 2;
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     redis.opsForZSet().add("presence:{" + expired + "}:conns", "x", valkeyNowMillis() - 1_000);
 
     assertThat(presence.findOnline(List.of(userId, expired, never))).containsExactly(userId);
@@ -280,7 +278,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void lastCloseIndexesTheUserAtCloseTime() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
 
     presence.removeConnection(userId, "a", "t1");
 
@@ -332,7 +330,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void sweepWithALiveConnectionReindexesAtTheLiveExpiry() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     redis.opsForZSet().add(conns, "dead", valkeyNowMillis() - 1_000);
     DueUser dueUser = indexDue(valkeyNowMillis() - 1_000);
 
@@ -344,7 +342,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void sweepConfirmsAnAbandonedGraceAtTheCloseTime() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     presence.removeConnection(userId, "a", "t1");
     long closedAt = valkeyNowMillis();
 
@@ -353,12 +351,12 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
     assertThat(result.outcome()).isEqualTo(Outcome.ABANDONED_GRACE);
     assertThat(result.at().toEpochMilli()).isCloseTo(closedAt, within(2_000L));
     assertThat(presence.confirmOffline(userId, "t1")).as("the pending is spent").isFalse();
-    assertThat(presence.touchConnection(userId, "b", TTL)).as("next connect is online").isTrue();
+    assertThat(touch(presence, userId, "b", TTL)).as("next connect is online").isTrue();
   }
 
   @Test
   void sweepLeavesAFreshGraceAndRechecksWhenItGoesStale() {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     presence.removeConnection(userId, "a", "t1");
 
     SweepResult result = presence.sweep(new DueUser(userId, due().longValue()), STALE_AFTER);
@@ -379,7 +377,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
 
   @Test
   void timerAndSweepRacingOnOneTokenConfirmOfflineExactlyOnce() throws Exception {
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     presence.removeConnection(userId, "a", "t1");
     DueUser dueUser = new DueUser(userId, due().longValue());
 
@@ -396,7 +394,7 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
   @Test
   void sweepKeepsAUserReindexedSinceItWasFound() {
     DueUser foundEarlier = new DueUser(userId, valkeyNowMillis() - 10_000);
-    presence.touchConnection(userId, "a", TTL);
+    touch(presence, userId, "a", TTL);
     presence.removeConnection(userId, "a", "t1");
     presence.confirmOffline(userId, "t1");
     Double reindexed = due();
@@ -456,5 +454,10 @@ class RedisPresenceAdapterIT extends AbstractIntegrationTest {
       }
       return results;
     }
+  }
+
+  /** Uncapped add; true if the user became online. */
+  private static boolean touch(PresencePort port, Long userId, String connId, Duration ttl) {
+    return port.addConnection(userId, connId, ttl, Integer.MAX_VALUE) == ConnectOutcome.ONLINE;
   }
 }

@@ -39,8 +39,7 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
 
   private static final Logger log = LoggerFactory.getLogger(PresenceService.class);
 
-  /** Client pings every 25 s. */
-  static final Duration CONNECTION_TTL = Duration.ofSeconds(60);
+  static final Duration CONNECTION_TTL = ConnectionCap.LIVE_TTL;
 
   /** Bigger channels pull (03 §7). */
   static final int PUSH_MAX_MEMBERS = 50;
@@ -76,27 +75,12 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
 
   @Override
   public boolean connected(Long userId, String connectionId) {
-    ConnectOutcome outcome;
-    try {
-      outcome =
-          presencePort.addConnection(userId, connectionId, CONNECTION_TTL, ConnectionCap.MAX_LIVE);
-    } catch (RuntimeException ex) {
-      // Fail open: without the store no new ticket is redeemed anyway.
-      log.warn("Presence of user {} not updated for {}", userId, connectionId, ex);
-      return true;
-    }
-    if (outcome == ConnectOutcome.REFUSED) {
-      return false;
-    }
-    if (outcome == ConnectOutcome.ONLINE) {
-      announceOnline(userId, connectionId);
-    }
-    return true;
+    return track(userId, connectionId);
   }
 
   @Override
-  public void heartbeat(Long userId, String connectionId) {
-    touch(userId, connectionId);
+  public boolean heartbeat(Long userId, String connectionId) {
+    return track(userId, connectionId);
   }
 
   /** A last close starts the grace with a fresh token; only the current token confirms offline. */
@@ -135,21 +119,23 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
     }
   }
 
-  /** Never throws: an outage only makes presence stale (03 §11). */
-  private void touch(Long userId, String connectionId) {
-    boolean becameOnline;
+  /** False = over the cap. Store down → kept: no ticket can be redeemed then anyway. */
+  private boolean track(Long userId, String connectionId) {
+    ConnectOutcome outcome;
     try {
-      becameOnline = presencePort.touchConnection(userId, connectionId, CONNECTION_TTL);
+      outcome =
+          presencePort.addConnection(userId, connectionId, CONNECTION_TTL, ConnectionCap.MAX_LIVE);
     } catch (RuntimeException ex) {
       log.warn("Presence of user {} not updated for {}", userId, connectionId, ex);
-      return;
+      return true;
     }
-    if (becameOnline) {
+    if (outcome == ConnectOutcome.ONLINE) {
       announceOnline(userId, connectionId);
     }
+    return outcome != ConnectOutcome.REFUSED;
   }
 
-  /** Budgeted per user, so a flapping link can't fan out; offline never is (stale = offline). */
+  /** Budgeted per user; offline never is (stale must read as offline). */
   private void announceOnline(Long userId, String connectionId) {
     try {
       if (rateLimitPort

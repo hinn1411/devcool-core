@@ -200,16 +200,25 @@ class PresenceServiceTest {
   // ---- #5 heartbeat ----
 
   @Test
-  void heartbeat_refreshesWithTheTtl() {
-    service.heartbeat(USER, CONN);
+  void heartbeat_refreshesWithTheTtl_underTheCap() {
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.LIVE);
 
-    verify(presencePort).touchConnection(USER, CONN, TTL);
+    assertThat(service.heartbeat(USER, CONN)).isTrue();
     verifyNoInteractions(eventPublisher);
+  }
+
+  /** #1 (review): a connection that expired while others took its slot is not re-added. */
+  @Test
+  void heartbeat_ofAnExpiredConnectionAtTheCap_isRefused_andPublishesNothing() {
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.REFUSED);
+
+    assertThat(service.heartbeat(USER, CONN)).isFalse();
+    verifyNoInteractions(eventPublisher, rateLimitPort);
   }
 
   @Test
   void heartbeat_revivingAnExpiredUser_publishesOnline() {
-    when(presencePort.touchConnection(USER, CONN, TTL)).thenReturn(true);
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.ONLINE);
     when(memberPort.findSmallChannelIdsOfUser(USER, 50)).thenReturn(List.of(42L));
 
     service.heartbeat(USER, CONN);
@@ -229,11 +238,11 @@ class PresenceServiceTest {
   }
 
   @Test
-  void heartbeat_valkeyDown_doesNotThrow() {
-    when(presencePort.touchConnection(anyLong(), anyString(), any()))
+  void heartbeat_valkeyDown_keepsTheSocket() {
+    when(presencePort.addConnection(anyLong(), anyString(), any(), anyInt()))
         .thenThrow(new ServiceUnavailableException("down", null));
 
-    assertThatCode(() -> service.heartbeat(USER, CONN)).doesNotThrowAnyException();
+    assertThat(service.heartbeat(USER, CONN)).isTrue();
   }
 
   @Test
@@ -328,7 +337,7 @@ class PresenceServiceTest {
 
   @Test
   void heartbeatBackOnline_overBudget_publishesNothing() {
-    when(presencePort.touchConnection(USER, CONN, TTL)).thenReturn(true);
+    when(presencePort.addConnection(USER, CONN, TTL, CAP)).thenReturn(ConnectOutcome.ONLINE);
     when(rateLimitPort.tryAcquire(RateLimitPolicy.PRESENCE_ONLINE, "7"))
         .thenReturn(Optional.of(Duration.ofSeconds(30)));
 

@@ -122,12 +122,32 @@ class ConnectionServiceTest {
   void subscribe_takesTheBudgetOfTheConnection() {
     service.subscribe(new SubscribeCommand("conn-1", 7L, 42L));
 
-    verify(rateLimitPort).tryAcquire(RateLimitPolicy.SUBSCRIBE, "conn-1");
+    verify(rateLimitPort).tryAcquire(RateLimitPolicy.SUBSCRIBE_CONNECTION, "conn-1");
   }
 
   @Test
   void subscribe_overBudget_isRateLimited_beforeTheMembershipQuery() {
-    when(rateLimitPort.tryAcquire(RateLimitPolicy.SUBSCRIBE, "conn-1"))
+    when(rateLimitPort.tryAcquire(RateLimitPolicy.SUBSCRIBE_CONNECTION, "conn-1"))
+        .thenReturn(Optional.of(Duration.ofMillis(200)));
+
+    assertThatThrownBy(() -> service.subscribe(new SubscribeCommand("conn-1", 7L, 42L)))
+        .isInstanceOf(RateLimitedException.class);
+    verifyNoInteractions(channelAuthorizer, localChannelSubscriptions);
+  }
+
+  /** A reconnect gets a fresh connection bucket; the user's bucket bounds the total. */
+  @Test
+  void subscribe_alsoTakesTheBudgetOfTheUser() {
+    service.subscribe(new SubscribeCommand("conn-1", 7L, 42L));
+
+    verify(rateLimitPort).tryAcquire(RateLimitPolicy.SUBSCRIBE_USER, "7");
+  }
+
+  @Test
+  void subscribe_userOverBudget_isRateLimited_beforeTheMembershipQuery() {
+    when(rateLimitPort.tryAcquire(RateLimitPolicy.SUBSCRIBE_CONNECTION, "conn-1"))
+        .thenReturn(Optional.empty());
+    when(rateLimitPort.tryAcquire(RateLimitPolicy.SUBSCRIBE_USER, "7"))
         .thenReturn(Optional.of(Duration.ofMillis(200)));
 
     assertThatThrownBy(() -> service.subscribe(new SubscribeCommand("conn-1", 7L, 42L)))

@@ -21,11 +21,14 @@ import com.devcool.adapters.in.websocket.handler.action.SendMessageAction;
 import com.devcool.adapters.in.websocket.handler.action.SubscribeAction;
 import com.devcool.adapters.in.websocket.handler.action.UnsubscribeAction;
 import com.devcool.adapters.in.websocket.handler.v2.FrameDispatcher;
+import com.devcool.adapters.in.websocket.handler.v2.PingHandler;
 import com.devcool.adapters.in.websocket.handler.v2.SendHandler;
 import com.devcool.adapters.in.websocket.handler.v2.SubscribeHandler;
 import com.devcool.adapters.in.websocket.handler.v2.UnsubscribeHandler;
 import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
+import com.devcool.adapters.in.websocket.session.CloseCodes;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
+import com.devcool.adapters.in.websocket.session.Heartbeats;
 import com.devcool.adapters.in.websocket.session.ProtocolVersions;
 import com.devcool.adapters.in.websocket.session.SessionRegistry;
 import com.devcool.domain.chat.exception.ClientMsgIdReusedException;
@@ -40,12 +43,14 @@ import com.devcool.domain.chat.port.in.command.DisconnectCommand;
 import com.devcool.domain.chat.port.in.command.SendMessageCommand;
 import com.devcool.domain.chat.port.in.command.SubscribeCommand;
 import com.devcool.domain.chat.port.in.command.UnsubscribeCommand;
+import com.devcool.domain.common.ErrorCode;
 import com.devcool.domain.common.ForbiddenException;
-import com.devcool.domain.presence.port.in.PresenceUseCase;
+import com.devcool.domain.common.RateLimitedException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -80,7 +85,7 @@ class ChatHandlerTest {
   @Mock private ChannelSubscriptionUseCase subscriptions;
   @Mock private SendMessageUseCase sendMessageUseCase;
   @Mock private WebSocketSession session;
-  @Mock private PresenceUseCase presence;
+  @Mock private Heartbeats heartbeats;
   @Mock private PingUseCase ping;
 
   private ChatHandler handler;
@@ -100,15 +105,59 @@ class ChatHandlerTest {
   // ---- Session lifecycle (P4-T01) ----
 
   @Test
-  void connect_registersTheSession() {
-    HashMap<String, Object> attributes = new HashMap<>();
-    attributes.put(AuthHandshakeInterceptor.ATTR_USER_ID, 7L);
-    when(session.getAttributes()).thenReturn(attributes);
+  void connect_registersTheSession_andStartsItsHeartbeatClock() throws Exception {
+    when(connections.connect(new ConnectCommand("conn-1", 7L))).thenReturn(true);
 
     handler.afterConnectionEstablished(session);
 
     verify(sessionRegistry).register(session);
-    verify(connections).connect(new ConnectCommand("conn-1", 7L));
+    verify(heartbeats).start(session);
+    verify(session, never()).close(any(CloseStatus.class));
+  }
+
+  /** #3 (review): a refused socket is never registered, so none of its frames are handled. */
+  @Test
+  void connect_overTheCap_closes1008_andRegistersNothing() throws Exception {
+    when(connections.connect(new ConnectCommand("conn-1", 7L))).thenReturn(false);
+
+    handler.afterConnectionEstablished(session);
+
+    verify(session).close(CloseCodes.TOO_MANY_CONNECTIONS);
+    verify(sessionRegistry, never()).register(any());
+    verifyNoInteractions(heartbeats);
+  }
+
+  /** #1 (review): no PING for the live TTL → it no longer counts toward the cap, so it closes. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"v\":2,\"type\":\"SUBSCRIBE\",\"reqId\":\"r-1\",\"channelId\":42}",
+        "{\"action\":\"SUBSCRIBE\",\"channelId\":42,\"clientMsgId\":\"r-1\"}"
+      })
+  void frameAfterAMissedHeartbeat_closes1001_unhandled(String frame) throws Exception {
+    when(heartbeats.missed(session)).thenReturn(true);
+
+    handler.handleTextMessage(session, new TextMessage(frame));
+
+    verify(session).close(CloseCodes.HEARTBEAT_MISSED);
+    verifyNoInteractions(subscriptions);
+    verify(session, never()).sendMessage(any());
+  }
+
+  /** A late PING still goes through: the cap then decides whether it is re-added. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"v\":2,\"type\":\"PING\",\"reqId\":\"p-1\"}",
+        "{\"action\":\"PING\",\"clientMsgId\":\"p-1\"}"
+      })
+  void pingAfterAMissedHeartbeat_isHandled(String frame) throws Exception {
+    lenient().when(heartbeats.missed(session)).thenReturn(true);
+
+    handler.handleTextMessage(session, new TextMessage(frame));
+
+    verify(heartbeats).beat(session);
+    verify(session, never()).close(any(CloseStatus.class));
   }
 
   @Test
@@ -131,7 +180,7 @@ class ChatHandlerTest {
     handler.handleTextMessage(
         session, new TextMessage("{\"action\":\"PING\",\"clientMsgId\":\"r-9\"}"));
 
-    verify(presence).heartbeat(7L, "conn-1");
+    verify(heartbeats).beat(session);
   }
 
   @Test
@@ -245,6 +294,23 @@ class ChatHandlerTest {
   }
 
   // ---- SUBSCRIBE ----
+
+  /** #4 (review): v1 has no retryAfterMs; its error code (SVR_429) tells the client to back off. */
+  @Test
+  void legacySubscribe_overBudget_repliesErrorRateLimited() throws Exception {
+    doThrow(new RateLimitedException(Duration.ofSeconds(1)))
+        .when(subscriptions)
+        .subscribe(any(SubscribeCommand.class));
+
+    handler.handleTextMessage(
+        session,
+        new TextMessage("{\"action\":\"SUBSCRIBE\",\"channelId\":42,\"clientMsgId\":\"r-7\"}"));
+
+    ServerFrame frame = onlyReply();
+    assertThat(frame.type()).isEqualTo(FrameType.ERROR);
+    assertThat(frame.clientMsgId()).isEqualTo("r-7");
+    assertThat(frame.data()).isEqualTo(ErrorCode.RATE_LIMITED.code());
+  }
 
   @Test
   void subscribeByNonMember_repliesErrorWithItsCode_andKeepsTheSocketOpen() throws Exception {
@@ -424,6 +490,7 @@ class ChatHandlerTest {
             objectMapper,
             writer,
             List.of(
+                new PingHandler(writer, ping, heartbeats),
                 new SubscribeHandler(writer, subscriptions),
                 new UnsubscribeHandler(writer, subscriptions),
                 new SendHandler(writer, sendMessageUseCase)));
@@ -433,12 +500,13 @@ class ChatHandlerTest {
         connections,
         writer,
         List.of(
-            new PingAction(writer, ping, presence),
+            new PingAction(writer, ping, heartbeats),
             new SubscribeAction(writer, subscriptions),
             new UnsubscribeAction(writer, subscriptions),
             new SendMessageAction(writer, sendMessageUseCase)),
         dispatcher,
-        new WsProtocolProps(legacyV1Enabled));
+        new WsProtocolProps(legacyV1Enabled),
+        heartbeats);
   }
 
   private JsonNode onlyRawReply() throws Exception {

@@ -12,13 +12,8 @@ import java.util.Set;
 public interface PresencePort {
 
   /**
-   * Adds or refreshes the connection, cancelling a pending offline. True if the user became online.
-   */
-  boolean touchConnection(Long userId, String connectionId, Duration ttl);
-
-  /**
-   * Adds a new connection atomically unless the user already has {@code maxLive} others; a known
-   * connection is refreshed.
+   * Adds or refreshes the connection and cancels a pending offline, in one atomic step. A new one
+   * is refused if {@code maxLive} others are live.
    */
   ConnectOutcome addConnection(Long userId, String connectionId, Duration ttl, int maxLive);
 

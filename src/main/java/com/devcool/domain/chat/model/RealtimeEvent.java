@@ -11,13 +11,13 @@ public sealed interface RealtimeEvent
         TypingEvent {
   Long channelId();
 
-  /** Lossy and cheap to lose: shed first when a delivery lane is busy. */
+  /** Safe to drop when a lane is busy: the next one replaces it. */
   default boolean ephemeral() {
-    return ephemeral(getClass());
+    return isEphemeralType(getClass());
   }
 
-  /** TYPING and PRESENCE: the next one, or a pull, replaces a lost one. */
-  static boolean ephemeral(Class<?> type) {
-    return type == TypingEvent.class || type == PresenceEvent.class;
+  /** TYPING and PRESENCE only; null (unknown type) is not. */
+  static boolean isEphemeralType(Class<?> type) {
+    return type != null && (type == TypingEvent.class || type == PresenceEvent.class);
   }
 }

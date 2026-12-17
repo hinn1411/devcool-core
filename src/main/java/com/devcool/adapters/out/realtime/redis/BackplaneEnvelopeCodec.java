@@ -51,7 +51,7 @@ public class BackplaneEnvelopeCodec {
     }
   }
 
-  /** Reads only the {@code type}; false for anything unreadable, so it is never shed by mistake. */
+  /** Reads only {@code type}. Unreadable → false, so it is never shed by mistake. */
   public boolean isEphemeral(byte[] json) {
     try (JsonParser parser = objectMapper.createParser(json)) {
       if (parser.nextToken() != JsonToken.START_OBJECT) {
@@ -62,9 +62,9 @@ public class BackplaneEnvelopeCodec {
         JsonToken value = parser.nextToken();
         if ("type".equals(field)) {
           return value == JsonToken.VALUE_STRING
-              && RealtimeEvent.ephemeral(TYPES.get(parser.getText()));
+              && RealtimeEvent.isEphemeralType(TYPES.get(parser.getText()));
         }
-        parser.skipChildren(); // type precedes event, so the event body is never read
+        parser.skipChildren(); // skips nested values, e.g. the event body
       }
       return false;
     } catch (IOException e) {

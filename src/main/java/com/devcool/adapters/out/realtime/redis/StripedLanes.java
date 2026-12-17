@@ -11,8 +11,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * N single-thread lanes with bounded queues. One key → one lane, so a channel's tasks keep their
- * order. A full lane drops the task; past half full it also drops droppable ones (TYPING, PRESENCE)
- * first. It never blocks the caller (a Lettuce I/O thread).
+ * order. A full lane drops any task; past half full, droppable ones (TYPING, PRESENCE). Never
+ * blocks the caller (a Lettuce I/O thread).
  */
 public class StripedLanes implements AutoCloseable {
 
@@ -24,7 +24,7 @@ public class StripedLanes implements AutoCloseable {
   private final AtomicLong[] dropped;
   private final AtomicLong[] lastWarnNanos;
 
-  /** Queued tasks past which droppable ones are refused: half the capacity. */
+  /** Half the capacity. */
   private final int shedAbove;
 
   public StripedLanes(int lanes, int capacity) {
@@ -48,10 +48,7 @@ public class StripedLanes implements AutoCloseable {
     }
   }
 
-  /**
-   * As {@link #submit(long, Runnable)}, but past half full the lane also refuses the task when
-   * {@code droppable} says so. {@code droppable} is only evaluated past half full.
-   */
+  /** Past half full, also refuses the task if {@code droppable} (asked only then). */
   public boolean submit(long key, Runnable task, BooleanSupplier droppable) {
     int lane = laneOf(key);
     if (lanes[lane].getQueue().size() > shedAbove && droppable.getAsBoolean()) {

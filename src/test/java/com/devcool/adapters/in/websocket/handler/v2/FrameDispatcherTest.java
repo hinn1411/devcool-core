@@ -22,11 +22,13 @@ import com.devcool.domain.chat.port.in.command.SendMessageCommand;
 import com.devcool.domain.chat.port.in.command.SubscribeCommand;
 import com.devcool.domain.chat.port.in.command.UnsubscribeCommand;
 import com.devcool.domain.common.ForbiddenException;
+import com.devcool.domain.common.RateLimitedException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -93,6 +95,22 @@ class FrameDispatcherTest {
     assertThat(reply.path("v").asInt()).isEqualTo(2);
     assertThat(reply.path("type").asText()).isEqualTo("ACK");
     assertThat(reply.path("reqId").asText()).isEqualTo("r-1");
+  }
+
+  /** #4 (review): an over-budget SUBSCRIBE gets one NACK with the wait. */
+  @Test
+  void subscribe_overBudget_nacksRateLimitedWithTheWait() throws Exception {
+    doThrow(new RateLimitedException(Duration.ofMillis(200)))
+        .when(subscriptions)
+        .subscribe(any(SubscribeCommand.class));
+
+    dispatch("{\"v\":2,\"type\":\"SUBSCRIBE\",\"reqId\":\"r-1\",\"channelId\":42}");
+
+    JsonNode reply = onlyReply();
+    assertThat(reply.path("type").asText()).isEqualTo("NACK");
+    assertThat(reply.path("reqId").asText()).isEqualTo("r-1");
+    assertThat(reply.path("payload").path("code").asText()).isEqualTo("RATE_LIMITED");
+    assertThat(reply.path("payload").path("retryAfterMs").asLong()).isEqualTo(200L);
   }
 
   @Test
