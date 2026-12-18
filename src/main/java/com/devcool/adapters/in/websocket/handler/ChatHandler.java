@@ -8,7 +8,9 @@ import com.devcool.adapters.in.websocket.dto.v2.ServerEnvelope;
 import com.devcool.adapters.in.websocket.handler.action.FrameAction;
 import com.devcool.adapters.in.websocket.handler.v2.FrameDispatcher;
 import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
+import com.devcool.adapters.in.websocket.session.CloseCodes;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
+import com.devcool.adapters.in.websocket.session.Heartbeats;
 import com.devcool.adapters.in.websocket.session.ProtocolVersions;
 import com.devcool.adapters.in.websocket.session.SessionRegistry;
 import com.devcool.domain.chat.port.in.ConnectionLifecycleUseCase;
@@ -51,6 +53,7 @@ public final class ChatHandler extends TextWebSocketHandler {
   private final Map<FrameType, FrameAction> actions = new EnumMap<>(FrameType.class);
   private final FrameDispatcher dispatcher;
   private final WsProtocolProps protocol;
+  private final Heartbeats heartbeats;
 
   public ChatHandler(
       ObjectMapper objectMapper,
@@ -59,13 +62,15 @@ public final class ChatHandler extends TextWebSocketHandler {
       FrameWriter writer,
       List<FrameAction> actions,
       FrameDispatcher dispatcher,
-      WsProtocolProps protocol) {
+      WsProtocolProps protocol,
+      Heartbeats heartbeats) {
     this.objectMapper = objectMapper;
     this.sessionRegistry = sessionRegistry;
     this.connections = connections;
     this.writer = writer;
     this.dispatcher = dispatcher;
     this.protocol = protocol;
+    this.heartbeats = heartbeats;
     for (FrameAction action : actions) {
       if (Objects.nonNull(this.actions.put(action.type(), action))) {
         throw new IllegalStateException("Two actions for " + action.type());
@@ -74,10 +79,17 @@ public final class ChatHandler extends TextWebSocketHandler {
   }
 
   @Override
-  public void afterConnectionEstablished(WebSocketSession session) {
+  public void afterConnectionEstablished(WebSocketSession session) throws IOException {
+    boolean accepted =
+        connections.connect(
+            new ConnectCommand(session.getId(), AuthHandshakeInterceptor.userIdOf(session)));
+    if (!accepted) {
+      // Never registered, so none of its frames are handled.
+      session.close(CloseCodes.TOO_MANY_CONNECTIONS);
+      return;
+    }
     sessionRegistry.register(session);
-    connections.connect(
-        new ConnectCommand(session.getId(), AuthHandshakeInterceptor.userIdOf(session)));
+    heartbeats.start(session);
   }
 
   @Override
@@ -89,6 +101,10 @@ public final class ChatHandler extends TextWebSocketHandler {
       return;
     }
     JsonNode tree = parse(message.getPayload());
+    if (heartbeats.missed(session) && !isPing(tree)) {
+      session.close(CloseCodes.HEARTBEAT_MISSED);
+      return;
+    }
     if (Objects.isNull(tree) || !tree.isObject()) {
       writer.send(session, ServerEnvelope.error(NackCode.INVALID, "Invalid JSON"));
       return;
@@ -131,6 +147,16 @@ public final class ChatHandler extends TextWebSocketHandler {
     } catch (JsonProcessingException ex) {
       return null;
     }
+  }
+
+  /** A late PING still goes through: the cap decides whether it is re-added. */
+  private static boolean isPing(JsonNode tree) {
+    if (Objects.isNull(tree) || !tree.isObject()) {
+      return false;
+    }
+    JsonNode version = tree.get("v");
+    boolean legacy = Objects.isNull(version) || version.isNull() || isInt(version, 1);
+    return "PING".equals(tree.path(legacy ? "action" : "type").asText());
   }
 
   private static boolean isInt(JsonNode node, int value) {

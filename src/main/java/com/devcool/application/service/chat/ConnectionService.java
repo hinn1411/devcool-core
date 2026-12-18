@@ -1,5 +1,6 @@
 package com.devcool.application.service.chat;
 
+import com.devcool.application.service.RateLimits;
 import com.devcool.application.service.channel.ChannelAuthorizer;
 import com.devcool.domain.chat.port.in.ChannelSubscriptionUseCase;
 import com.devcool.domain.chat.port.in.ConnectionLifecycleUseCase;
@@ -8,11 +9,12 @@ import com.devcool.domain.chat.port.in.command.DisconnectCommand;
 import com.devcool.domain.chat.port.in.command.SubscribeCommand;
 import com.devcool.domain.chat.port.in.command.UnsubscribeCommand;
 import com.devcool.domain.chat.port.out.ConnectionRegistryPort;
+import com.devcool.domain.common.RateLimitPolicy;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.presence.port.in.PresenceUseCase;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -25,11 +27,15 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
   private final ConnectionRegistryPort connectionRegistryPort;
   private final LocalChannelSubscriptions localChannelSubscriptions;
   private final PresenceUseCase presence;
+  private final RateLimitPort rateLimitPort;
 
   @Override
-  public void connect(ConnectCommand command) {
+  public boolean connect(ConnectCommand command) {
+    if (!presence.connected(command.userId(), command.connectionId())) {
+      return false;
+    }
     connectionRegistryPort.registerConnection(command.connectionId(), command.userId());
-    presence.connected(command.userId(), command.connectionId());
+    return true;
   }
 
   @Override
@@ -42,9 +48,11 @@ public class ConnectionService implements ConnectionLifecycleUseCase, ChannelSub
     }
   }
 
+  /** No transaction: a slow Valkey must not hold a DB connection. */
   @Override
-  @Transactional
   public void subscribe(SubscribeCommand command) {
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.SUBSCRIBE_CONNECTION, command.connectionId());
+    RateLimits.acquire(rateLimitPort, RateLimitPolicy.SUBSCRIBE_USER, command.userId());
     // Validate channel status later
     channelAuthorizer.requireMember(command.channelId(), command.userId());
     localChannelSubscriptions.subscribe(command.connectionId(), command.channelId());

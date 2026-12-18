@@ -1,5 +1,6 @@
 package com.devcool.domain.presence.port.out;
 
+import com.devcool.domain.presence.model.ConnectOutcome;
 import com.devcool.domain.presence.model.DueUser;
 import com.devcool.domain.presence.model.SweepResult;
 import java.time.Duration;
@@ -11,9 +12,10 @@ import java.util.Set;
 public interface PresencePort {
 
   /**
-   * Adds or refreshes the connection, cancelling a pending offline. True if the user became online.
+   * Adds or refreshes the connection and cancels a pending offline, in one atomic step. A new one
+   * is refused if {@code maxLive} others are live.
    */
-  boolean touchConnection(Long userId, String connectionId, Duration ttl);
+  ConnectOutcome addConnection(Long userId, String connectionId, Duration ttl, int maxLive);
 
   /** True if this removed the last live connection; {@code offlineToken} then becomes pending. */
   boolean removeConnection(Long userId, String connectionId, String offlineToken);

@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -17,7 +18,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.devcool.domain.chat.model.MessageDeletedEvent;
+import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.chat.model.RealtimeEvent;
+import com.devcool.domain.chat.model.TypingEvent;
 import com.devcool.domain.chat.port.in.DeliverToLocalConnectionsUseCase;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.time.Instant;
@@ -28,6 +31,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -206,8 +210,35 @@ class RedisBackplaneAdapterTest {
 
     private Runnable handedToLane(long channelId) {
       ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
-      verify(lanes).submit(eq(channelId), task.capture());
+      verify(lanes).submit(eq(channelId), task.capture(), any());
       return task.getValue();
+    }
+
+    private BooleanSupplier droppable(long channelId) {
+      ArgumentCaptor<BooleanSupplier> droppable = ArgumentCaptor.forClass(BooleanSupplier.class);
+      verify(lanes).submit(eq(channelId), any(), droppable.capture());
+      return droppable.getValue();
+    }
+
+    /** P4-T13b #3: a remote TYPING is shed first when the lane is busy. */
+    @Test
+    void remoteTyping_isDroppable() {
+      adapter.onMessage(
+          onTopic(
+              "chat:ch:42",
+              codec.encode(new BackplaneEnvelope(OTHER_NODE, "c-3", new TypingEvent(42L, 7L)))),
+          null);
+
+      assertThat(droppable(42L).getAsBoolean()).isTrue();
+    }
+
+    @Test
+    void remoteMessageEvent_isNotDroppable() {
+      adapter.onMessage(
+          onTopic("chat:ch:42", codec.encode(new BackplaneEnvelope(OTHER_NODE, "c-3", EVENT))),
+          null);
+
+      assertThat(droppable(42L).getAsBoolean()).isFalse();
     }
 
     @Test
@@ -255,7 +286,7 @@ class RedisBackplaneAdapterTest {
       assertThatCode(() -> adapter.onMessage(onTopic("chat:ch:abc", "{}"), null))
           .doesNotThrowAnyException();
 
-      verify(lanes, never()).submit(anyLong(), any());
+      verify(lanes, never()).submit(anyLong(), any(), any());
     }
   }
 
@@ -265,8 +296,36 @@ class RedisBackplaneAdapterTest {
 
     private Runnable localDelivery() {
       ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
-      verify(lanes).submit(eq(42L), task.capture());
+      verify(lanes).submit(eq(42L), task.capture(), any());
       return task.getValue();
+    }
+
+    private boolean droppable() {
+      ArgumentCaptor<BooleanSupplier> droppable = ArgumentCaptor.forClass(BooleanSupplier.class);
+      verify(lanes).submit(eq(42L), any(), droppable.capture());
+      return droppable.getValue().getAsBoolean();
+    }
+
+    /** P4-T13b #3: TYPING and PRESENCE are shed first; everything else waits for a full lane. */
+    @Test
+    void typingAndPresence_areDroppable() {
+      when(redis.convertAndSend(anyString(), anyString())).thenReturn(Mono.just(1L));
+
+      adapter.publish(new TypingEvent(42L, 7L), "c-1");
+      assertThat(droppable()).isTrue();
+
+      clearInvocations(lanes);
+      adapter.publish(PresenceEvent.online(42L, 7L), "c-1");
+      assertThat(droppable()).isTrue();
+    }
+
+    @Test
+    void messageEvents_areNotDroppable() {
+      when(redis.convertAndSend(anyString(), anyString())).thenReturn(Mono.just(1L));
+
+      adapter.publish(EVENT, "c-1");
+
+      assertThat(droppable()).isFalse();
     }
 
     @Test

@@ -5,7 +5,8 @@
 -- ARGV[1] conn_id
 -- ARGV[2] ttl_ms
 -- ARGV[3] retention_ms  safety expiry of conns_key
--- Returns {became_online 0/1, earliest_expiry_ms or -1}
+-- ARGV[4] max_live      a new conn_id is refused when this many are live
+-- Returns {0 live / 1 became_online / 2 refused, earliest_expiry_ms or -1}
 
 local conns_key = KEYS[1]
 local pending_key = KEYS[2]
@@ -13,6 +14,7 @@ local closed_key = KEYS[3]
 local conn_id = ARGV[1]
 local ttl_ms = tonumber(ARGV[2])
 local retention_ms = tonumber(ARGV[3])
+local max_live = tonumber(ARGV[4])
 
 -- Valkey's clock, so node clocks don't matter.
 local function now_millis()
@@ -39,6 +41,10 @@ if redis.call('ZSCORE', closed_key, conn_id) then -- a PING that raced its own c
   return {0, earliest_expiry(conns_key)}
 end
 local live_before = redis.call('ZCARD', conns_key)
+-- Count and add in one step: tickets minted together can't all pass (P4-T13b).
+if live_before >= max_live and not redis.call('ZSCORE', conns_key, conn_id) then
+  return {2, earliest_expiry(conns_key)}
+end
 redis.call('ZADD', conns_key, now + ttl_ms, conn_id)
 redis.call('PEXPIRE', conns_key, retention_ms)
 local grace_cancelled = redis.call('DEL', pending_key)

@@ -2,8 +2,12 @@ package com.devcool.application.service.presence;
 
 import com.devcool.application.service.chat.ChannelEventPublisher;
 import com.devcool.domain.chat.model.PresenceEvent;
+import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.port.out.JobLockPort;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.port.out.MemberPort;
+import com.devcool.domain.presence.model.ConnectOutcome;
+import com.devcool.domain.presence.model.ConnectionCap;
 import com.devcool.domain.presence.model.DueUser;
 import com.devcool.domain.presence.model.SweepResult;
 import com.devcool.domain.presence.port.in.PresenceSweepUseCase;
@@ -35,8 +39,7 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
 
   private static final Logger log = LoggerFactory.getLogger(PresenceService.class);
 
-  /** Client pings every 25 s. */
-  static final Duration CONNECTION_TTL = Duration.ofSeconds(60);
+  static final Duration CONNECTION_TTL = ConnectionCap.LIVE_TTL;
 
   /** Bigger channels pull (03 §7). */
   static final int PUSH_MAX_MEMBERS = 50;
@@ -68,15 +71,16 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
   private final TransactionOperations transactions;
   private final Clock clock;
   private final JobLockPort jobLock;
+  private final RateLimitPort rateLimitPort;
 
   @Override
-  public void connected(Long userId, String connectionId) {
-    touch(userId, connectionId);
+  public boolean connected(Long userId, String connectionId) {
+    return track(userId, connectionId);
   }
 
   @Override
-  public void heartbeat(Long userId, String connectionId) {
-    touch(userId, connectionId);
+  public boolean heartbeat(Long userId, String connectionId) {
+    return track(userId, connectionId);
   }
 
   /** A last close starts the grace with a fresh token; only the current token confirms offline. */
@@ -115,15 +119,34 @@ public class PresenceService implements PresenceUseCase, PresenceSweepUseCase {
     }
   }
 
-  /** Never throws: an outage only makes presence stale (03 §11). */
-  private void touch(Long userId, String connectionId) {
+  /** False = over the cap. Store down → kept: no ticket can be redeemed then anyway. */
+  private boolean track(Long userId, String connectionId) {
+    ConnectOutcome outcome;
     try {
-      if (presencePort.touchConnection(userId, connectionId, CONNECTION_TTL)) {
-        pushToSmallChannels(
-            userId, channelId -> PresenceEvent.online(channelId, userId), connectionId);
-      }
+      outcome =
+          presencePort.addConnection(userId, connectionId, CONNECTION_TTL, ConnectionCap.MAX_LIVE);
     } catch (RuntimeException ex) {
       log.warn("Presence of user {} not updated for {}", userId, connectionId, ex);
+      return true;
+    }
+    if (outcome == ConnectOutcome.ONLINE) {
+      announceOnline(userId, connectionId);
+    }
+    return outcome != ConnectOutcome.REFUSED;
+  }
+
+  /** Budgeted per user; offline never is (stale must read as offline). */
+  private void announceOnline(Long userId, String connectionId) {
+    try {
+      if (rateLimitPort
+          .tryAcquire(RateLimitPolicy.PRESENCE_ONLINE, String.valueOf(userId))
+          .isPresent()) {
+        return;
+      }
+      pushToSmallChannels(
+          userId, channelId -> PresenceEvent.online(channelId, userId), connectionId);
+    } catch (RuntimeException ex) {
+      log.warn("Online of user {} not published", userId, ex);
     }
   }
 

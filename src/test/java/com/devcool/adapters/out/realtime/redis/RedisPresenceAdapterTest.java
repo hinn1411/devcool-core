@@ -11,7 +11,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.devcool.domain.common.ServiceUnavailableException;
+import com.devcool.domain.presence.model.ConnectOutcome;
 import com.devcool.domain.presence.model.DueUser;
+import com.devcool.domain.presence.port.out.PresencePort;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -36,7 +38,7 @@ class RedisPresenceAdapterTest {
 
   @Test
   void touchMapsAnOutageToServiceUnavailable() {
-    assertThatThrownBy(() -> adapter.touchConnection(7L, "c", TTL))
+    assertThatThrownBy(() -> touch(adapter, 7L, "c", TTL))
         .isInstanceOf(ServiceUnavailableException.class);
   }
 
@@ -86,10 +88,15 @@ class RedisPresenceAdapterTest {
 
     RedisPresenceAdapter partial = new RedisPresenceAdapter(redis, reactiveDown, "node-1");
 
-    assertThat(partial.touchConnection(7L, "c", TTL)).isTrue();
+    assertThat(touch(partial, 7L, "c", TTL)).isTrue();
   }
 
   private static Object outage() {
     throw new RedisConnectionFailureException("down");
+  }
+
+  /** Uncapped add; true if the user became online. */
+  private static boolean touch(PresencePort port, Long userId, String connId, Duration ttl) {
+    return port.addConnection(userId, connId, ttl, Integer.MAX_VALUE) == ConnectOutcome.ONLINE;
   }
 }

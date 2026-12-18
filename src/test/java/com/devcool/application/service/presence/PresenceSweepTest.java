@@ -15,6 +15,7 @@ import com.devcool.application.service.chat.ChannelEventPublisher;
 import com.devcool.domain.chat.model.PresenceEvent;
 import com.devcool.domain.common.ServiceUnavailableException;
 import com.devcool.domain.common.port.out.JobLockPort;
+import com.devcool.domain.common.port.out.RateLimitPort;
 import com.devcool.domain.member.port.out.MemberPort;
 import com.devcool.domain.presence.model.DueUser;
 import com.devcool.domain.presence.model.SweepResult;
@@ -53,6 +54,7 @@ class PresenceSweepTest {
   @Mock private UserPort userPort;
   @Mock private DelayedTaskPort timers;
   @Mock private JobLockPort jobLock;
+  @Mock private RateLimitPort rateLimitPort;
 
   private PresenceService service;
 
@@ -67,7 +69,8 @@ class PresenceSweepTest {
             timers,
             TransactionOperations.withoutTransaction(),
             Clock.fixed(AT, ZoneOffset.UTC),
-            jobLock);
+            jobLock,
+            rateLimitPort);
   }
 
   // ---- #1 crashed while online ----
@@ -223,7 +226,8 @@ class PresenceSweepTest {
             timers,
             TransactionOperations.withoutTransaction(),
             clock,
-            jobLock);
+            jobLock,
+            rateLimitPort);
     holdLock();
     when(presencePort.findDue(100)).thenReturn(users(100));
     when(presencePort.sweep(any(), eq(STALE_AFTER))).thenReturn(SweepResult.none());

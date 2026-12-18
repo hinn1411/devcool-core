@@ -11,14 +11,11 @@ import static org.mockito.Mockito.when;
 
 import com.devcool.adapters.in.websocket.dto.ClientFrame;
 import com.devcool.adapters.in.websocket.dto.FrameType;
-import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
+import com.devcool.adapters.in.websocket.session.Heartbeats;
 import com.devcool.domain.chat.port.in.PingUseCase;
 import com.devcool.domain.common.RateLimitedException;
-import com.devcool.domain.presence.port.in.PresenceUseCase;
 import java.time.Duration;
-import java.util.HashMap;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,27 +33,23 @@ class PingActionTest {
   @Mock private WebSocketSession session;
   @Mock private FrameWriter writer;
   @Mock private PingUseCase ping;
-  @Mock private PresenceUseCase presence;
+  @Mock private Heartbeats heartbeats;
 
   private PingAction action;
 
   @BeforeEach
   void setUp() {
-    action = new PingAction(writer, ping, presence);
+    action = new PingAction(writer, ping, heartbeats);
     when(session.getId()).thenReturn("conn-1");
   }
 
   @Test
   void ping_takesTheConnectionBudget_thenPongs() throws Exception {
-    Map<String, Object> attributes = new HashMap<>();
-    attributes.put(AuthHandshakeInterceptor.ATTR_USER_ID, 7L);
-    when(session.getAttributes()).thenReturn(attributes);
-
     action.handle(session, PING);
 
     verify(ping).ping("conn-1");
     verify(writer).ack(session, "c-1", "PONG");
-    verify(presence).heartbeat(7L, "conn-1");
+    verify(heartbeats).beat(session);
   }
 
   @Test
@@ -66,6 +59,6 @@ class PingActionTest {
     assertThatThrownBy(() -> action.handle(session, PING)).isInstanceOf(RateLimitedException.class);
 
     verify(writer, never()).ack(any(), anyString(), any());
-    verifyNoInteractions(presence);
+    verifyNoInteractions(heartbeats);
   }
 }

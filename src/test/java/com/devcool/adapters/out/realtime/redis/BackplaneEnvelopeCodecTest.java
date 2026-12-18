@@ -1,5 +1,6 @@
 package com.devcool.adapters.out.realtime.redis;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.devcool.domain.chat.model.MessageDeletedEvent;
@@ -96,5 +97,24 @@ class BackplaneEnvelopeCodecTest {
 
   private static MessageUpdatedEvent sampleUpdated() {
     return new MessageUpdatedEvent(42L, 500L, 9L, AT, "edited", 2, AT.plusSeconds(60));
+  }
+
+  /** P4-T13b #3: the listener peeks the type only; garbage is never shed by mistake. */
+  @Test
+  void isEphemeral_typingAndPresenceOnly() {
+    assertThat(codec.isEphemeral(bytes(new TypingEvent(42L, 7L)))).isTrue();
+    assertThat(codec.isEphemeral(bytes(PresenceEvent.online(42L, 7L)))).isTrue();
+    assertThat(codec.isEphemeral(bytes(new ReadReceiptEvent(42L, 7L, 9L)))).isFalse();
+    assertThat(codec.isEphemeral(bytes(new MessageDeletedEvent(42L, 500L, 9L, AT)))).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{not json", "[]", "{}", "{\"type\":\"Nope\"}"})
+  void isEphemeral_unreadable_isFalse(String body) {
+    assertThat(codec.isEphemeral(body.getBytes(UTF_8))).isFalse();
+  }
+
+  private byte[] bytes(RealtimeEvent event) {
+    return codec.encode(new BackplaneEnvelope("node-a", "c-1", event)).getBytes(UTF_8);
   }
 }

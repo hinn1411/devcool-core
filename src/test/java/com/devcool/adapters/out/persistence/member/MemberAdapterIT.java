@@ -46,9 +46,9 @@ class MemberAdapterIT extends AbstractJpaIT {
   @Test
   void advance_movesForward_neverBack() {
     assertThat(members.advanceLastReadSeq(channel.getId(), alice.getId(), 5))
-        .contains(new ReadMarker(0, 5));
+        .contains(new ReadMarker(0, 5, 1));
     assertThat(members.advanceLastReadSeq(channel.getId(), alice.getId(), 3))
-        .contains(new ReadMarker(5, 5));
+        .contains(new ReadMarker(5, 5, 1));
 
     assertThat(lastReadSeq(alice, channel)).isEqualTo(5);
   }
@@ -56,9 +56,19 @@ class MemberAdapterIT extends AbstractJpaIT {
   @Test
   void advance_clampsToLastSeq() {
     assertThat(members.advanceLastReadSeq(channel.getId(), alice.getId(), 9_999))
-        .contains(new ReadMarker(0, LAST_SEQ));
+        .contains(new ReadMarker(0, LAST_SEQ, 1));
 
     assertThat(lastReadSeq(alice, channel)).isEqualTo(LAST_SEQ);
+  }
+
+  /** P4-T13b #1: the receipt's ≤ 50 check rides on the same UPDATE, no extra query. */
+  @Test
+  void advance_returnsTheChannelsMemberCount() {
+    channel.setTotalOfMembers(51);
+    em.flush();
+
+    assertThat(members.advanceLastReadSeq(channel.getId(), alice.getId(), 5))
+        .contains(new ReadMarker(0, 5, 51));
   }
 
   @Test

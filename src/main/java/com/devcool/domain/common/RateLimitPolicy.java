@@ -13,7 +13,11 @@ public enum RateLimitPolicy {
   PING(Scope.CONNECTION),
   PRESENCE_QUERY(Scope.USER),
   DIRECT_CHAT(Scope.USER),
-  TICKET(Scope.USER);
+  TICKET(Scope.USER),
+  READ_RECEIPT(Scope.USER_CHANNEL),
+  PRESENCE_ONLINE(Scope.USER),
+  SUBSCRIBE_CONNECTION(Scope.CONNECTION),
+  SUBSCRIBE_USER(Scope.USER);
 
   public enum Scope {
     USER,

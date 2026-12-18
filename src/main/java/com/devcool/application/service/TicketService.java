@@ -7,6 +7,7 @@ import com.devcool.domain.auth.port.out.TicketPort;
 import com.devcool.domain.common.RateLimitPolicy;
 import com.devcool.domain.common.RateLimitedException;
 import com.devcool.domain.common.port.out.RateLimitPort;
+import com.devcool.domain.presence.model.ConnectionCap;
 import com.devcool.domain.presence.port.out.PresencePort;
 import com.devcool.domain.user.model.enums.UserStatus;
 import com.devcool.domain.user.port.out.UserPort;
@@ -27,9 +28,6 @@ public class TicketService implements IssueTicketUseCase, RedeemTicketUseCase {
 
   private static final int TICKET_BYTES = 32;
 
-  /** Per user, across all nodes. */
-  static final int MAX_LIVE_CONNECTIONS = 10;
-
   /** A crashed tab's connection expires within the presence TTL (60 s). */
   static final Duration CAP_RETRY_AFTER = Duration.ofSeconds(60);
 
@@ -45,7 +43,7 @@ public class TicketService implements IssueTicketUseCase, RedeemTicketUseCase {
   @Override
   public Ticket issue(Long userId) {
     RateLimits.acquire(rateLimitPort, RateLimitPolicy.TICKET, userId);
-    if (presencePort.countLive(userId) >= MAX_LIVE_CONNECTIONS) {
+    if (presencePort.countLive(userId) >= ConnectionCap.MAX_LIVE) {
       throw new RateLimitedException(CAP_RETRY_AFTER);
     }
     byte[] bytes = new byte[TICKET_BYTES];

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -57,6 +58,54 @@ class StripedLanesTest {
 
       release.countDown();
     }
+  }
+
+  /** P4-T13b #3: past half full, TYPING/PRESENCE give way so messages keep the other half. */
+  @Test
+  void pastHalfFull_refusesDroppable_butAcceptsOthersUntilFull() throws InterruptedException {
+    CountDownLatch release = new CountDownLatch(1);
+    try (StripedLanes lanes = new StripedLanes(1, 4)) {
+      blockLane(lanes, release);
+      for (int i = 0; i < 3; i++) { // 3 of 4 queued: past half
+        assertThat(lanes.submit(1L, () -> {}, () -> false)).isTrue();
+      }
+
+      assertThat(lanes.submit(1L, () -> {}, () -> true)).as("droppable").isFalse();
+      assertThat(lanes.submit(1L, () -> {}, () -> false)).as("not droppable").isTrue();
+
+      release.countDown();
+    }
+  }
+
+  /**
+   * Regression pin (passes before Green too): calm lanes never ask, so no peek on the I/O thread.
+   */
+  @Test
+  void atHalfFull_acceptsDroppable_withoutAskingIfItIs() throws InterruptedException {
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicBoolean asked = new AtomicBoolean();
+    try (StripedLanes lanes = new StripedLanes(1, 4)) {
+      blockLane(lanes, release);
+      lanes.submit(1L, () -> {});
+      lanes.submit(1L, () -> {}); // 2 of 4 queued: half, not past
+
+      assertThat(lanes.submit(1L, () -> {}, () -> asked.getAndSet(true))).isTrue();
+      assertThat(asked).isFalse();
+
+      release.countDown();
+    }
+  }
+
+  private static void blockLane(StripedLanes lanes, CountDownLatch release)
+      throws InterruptedException {
+    CountDownLatch busy = new CountDownLatch(1);
+    lanes.submit(
+        1L,
+        () -> {
+          busy.countDown();
+          awaitQuietly(release);
+        });
+    assertThat(busy.await(5, TimeUnit.SECONDS)).isTrue();
   }
 
   @Test

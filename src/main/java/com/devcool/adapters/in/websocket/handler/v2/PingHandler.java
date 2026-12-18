@@ -3,10 +3,9 @@ package com.devcool.adapters.in.websocket.handler.v2;
 import com.devcool.adapters.in.websocket.dto.v2.ClientEnvelope;
 import com.devcool.adapters.in.websocket.dto.v2.EmptyPayload;
 import com.devcool.adapters.in.websocket.dto.v2.ServerEnvelope;
-import com.devcool.adapters.in.websocket.security.AuthHandshakeInterceptor;
 import com.devcool.adapters.in.websocket.session.FrameWriter;
+import com.devcool.adapters.in.websocket.session.Heartbeats;
 import com.devcool.domain.chat.port.in.PingUseCase;
-import com.devcool.domain.presence.port.in.PresenceUseCase;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +22,7 @@ public class PingHandler implements FrameHandler<EmptyPayload> {
 
   private final FrameWriter writer;
   private final PingUseCase ping;
-  private final PresenceUseCase presence;
+  private final Heartbeats heartbeats;
 
   @Override
   public String type() {
@@ -42,6 +41,6 @@ public class PingHandler implements FrameHandler<EmptyPayload> {
     ping.ping(session.getId());
     writer.send(session, ServerEnvelope.pong(frame.reqId()));
     // After the PONG: liveness must not wait on Valkey (P4-T10).
-    presence.heartbeat(AuthHandshakeInterceptor.userIdOf(session), session.getId());
+    heartbeats.beat(session);
   }
 }
